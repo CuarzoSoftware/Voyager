@@ -2,9 +2,11 @@
 #include <App/BrowserWindow.h>
 #include <App/Library.h>
 #include <App/Notifications.h>
+#include <App/Push.h>
 #include <App/SettingsWindow.h>
 #include <CZ/AK/AKApp.h>
 #include <CZ/AK/AKClipboard.h>
+#include <CZ/AK/Web/AKGLibLoop.h>
 #include <CZ/AK/Web/AKWebPlatform.h>
 #include <CZ/Heaven/Client/HNClient.h>
 #include <CZ/Marco/MApp.h>
@@ -23,6 +25,7 @@ static std::vector<App::Download> s_downloads;
 static WebKitNetworkSession *s_session { nullptr };
 static std::unique_ptr<Library> s_library;
 static std::unique_ptr<Notifications> s_notifications;
+static std::unique_ptr<Push> s_push;
 static std::unique_ptr<SettingsWindow> s_settings;
 
 /// Set in the downloads that aren't the user's (see Fetch()).
@@ -142,7 +145,39 @@ void App::Init() noexcept
     AKWebView::SetSession(s_session);
     s_library = std::make_unique<Library>(data);
     s_notifications = std::make_unique<Notifications>(s_session);
+    s_push = std::make_unique<Push>(s_session);
     ApplySettings();
+    AKGLibLoop::Get();
+
+    // Service workers have the settings of the first page made, when it's made. They also run without any
+    if (WPEDisplay *display { AKWebPlatform::Display() })
+    {
+        WebKitSettings *settings { webkit_settings_new() };
+        Configure(settings);
+        g_object_unref(g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display, "network-session", s_session, "settings", settings, nullptr));
+        g_object_unref(settings);
+    }
+
+    s_push->deliver(); // What arrived while it was closed
+}
+
+void App::Configure(WebKitSettings *settings) noexcept
+{
+    webkit_settings_set_enable_developer_extras(settings, TRUE);
+    webkit_settings_set_enable_smooth_scrolling(settings, TRUE);
+    webkit_settings_set_enable_webrtc(settings, TRUE); // Video calls
+
+    // To test it without the real camera and microphone
+    if (std::getenv("CZ_VOYAGER_MOCK_CAPTURE"))
+        webkit_settings_set_enable_mock_capture_devices(settings, TRUE);
+
+    if (WebKitFeatureList *features { webkit_settings_get_all_features() })
+    {
+        if (WebKitFeature *push { webkit_feature_list_find(features, "PushAPI") })
+            webkit_settings_set_feature_enabled(settings, push, TRUE);
+
+        webkit_feature_list_unref(features);
+    }
 }
 
 void App::Unload() noexcept
@@ -150,6 +185,7 @@ void App::Unload() noexcept
     s_settings.reset();
     s_windows.clear();
     s_notifications.reset();
+    s_push.reset();
     s_library.reset();
     AKWebView::SetSession(nullptr);
 
@@ -235,6 +271,10 @@ std::string App::DownloadsFolder() noexcept
 
 void App::ClearData(Data data, std::function<void()> done) noexcept
 {
+    // The service workers that get them are deleted too
+    if (data == SiteData)
+        s_push->forget({});
+
     const int types { data == Cache ? WEBKIT_WEBSITE_DATA_MEMORY_CACHE | WEBKIT_WEBSITE_DATA_DISK_CACHE :
                                       WEBKIT_WEBSITE_DATA_ALL & ~(WEBKIT_WEBSITE_DATA_MEMORY_CACHE | WEBKIT_WEBSITE_DATA_DISK_CACHE) };
     webkit_website_data_manager_clear(webkit_network_session_get_website_data_manager(s_session), WebKitWebsiteDataTypes(types), 0, nullptr,

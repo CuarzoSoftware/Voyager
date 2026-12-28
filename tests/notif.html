@@ -4,9 +4,10 @@ navigator.permissions?.query({name:"notifications"}).then(r=>l("query "+r.state)
 p.onclick=()=>Notification.requestPermission().then(r=>l("asked "+r));
 n.onclick=()=>{const x=new Notification("From <b>page</b>",{body:"Hello & bye <i>x</i>",tag:"t"});x.onshow=()=>l("show");x.onclick=()=>l("click");x.onclose=()=>l("close");x.onerror=()=>l("error")};
 s.onclick=async()=>{try{await navigator.serviceWorker.register("sw.js");const r=await navigator.serviceWorker.ready;await r.showNotification("From worker",{body:"Service",data:{u:"/bars.html"}});l("sw shown")}catch(e){l("sw "+e)}};
-// Expected: AbortError, there's no push service (and permission is asked first)
-u.onclick=async()=>{try{await navigator.serviceWorker.register("sw.js");const r=await navigator.serviceWorker.ready;const k=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]);
-l("state "+await r.pushManager.permissionState({userVisibleOnly:true})+" sub "+await r.pushManager.getSubscription());
-await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:await crypto.subtle.exportKey("raw",k.publicKey)});l("subscribed?!")}catch(e){l("push "+e.name+": "+e.message+" perm "+Notification.permission)}};
+// With ?key=… (base64url, of the server that pushes) or one made up. The subscription is left in "sub"
+u.onclick=async()=>{try{await navigator.serviceWorker.register("sw.js");const r=await navigator.serviceWorker.ready;const k=new URLSearchParams(location.search).get("key")??await crypto.subtle.exportKey("raw",(await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"])).publicKey);
+const old=await r.pushManager.getSubscription();l("state "+await r.pushManager.permissionState({userVisibleOnly:true})+" sub "+(old&&"there is"));
+if(old&&u.dataset.end){l("unsubscribed "+await old.unsubscribe());return}
+window.sub=await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k});l("subscribed "+sub.endpoint.slice(0,40))}catch(e){l("push "+e.name+": "+e.message+" perm "+Notification.permission)}};
 navigator.serviceWorker?.addEventListener("message",e=>l("msg "+e.data));
 </script></body>

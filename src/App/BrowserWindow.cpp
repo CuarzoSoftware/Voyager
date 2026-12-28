@@ -8,6 +8,7 @@
 #include <CZ/AK/AKTheme.h>
 #include <CZ/AK/Input/AKPointer.h>
 #include <CZ/Core/CZKeymap.h>
+#include <CZ/Core/CZTime.h>
 #include <CZ/Core/Events/CZCloseEvent.h>
 #include <CZ/Core/Events/CZKeyboardKeyEvent.h>
 #include <CZ/Core/Events/CZPointerButtonEvent.h>
@@ -941,7 +942,13 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
         Library::Get()->setTitle(view->uri(), view->title());
         update();
     });
-    view.onIconChanged.subscribe(this, [view = &view]{ Library::Get()->setIcon(view->uri(), view->icon()); });
+    view.onIconChanged.subscribe(this, [view = &view]{
+        Library::Get()->setIcon(view->uri(), view->icon());
+
+        // Some are known after the page is loaded
+        if (view->webView() && !webkit_web_view_is_loading(view->webView()) && Notifications::MayShow(view->uri().c_str()))
+            Notifications::KeepIcon(view->webView());
+    });
     view.onLoadingChanged.subscribe(this, [this]{ update(); });
     view.onURIChanged.subscribe(this, [this, view = &view]{
         if (view == m_current)
@@ -973,30 +980,26 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
         return;
     }
 
-    webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(web), TRUE);
-    webkit_settings_set_enable_smooth_scrolling(webkit_web_view_get_settings(web), TRUE);
-    webkit_settings_set_enable_webrtc(webkit_web_view_get_settings(web), TRUE); // Video calls
-
-    // To test it without the real camera and microphone
-    if (std::getenv("CZ_VOYAGER_MOCK_CAPTURE"))
-        webkit_settings_set_enable_mock_capture_devices(webkit_web_view_get_settings(web), TRUE);
-
-    /* There's no push service: subscribing to one fails, as the standard allows. But many sites look for the Push API before
-     * asking for permission, even for the notifications they create themselves, which do work */
-    if (WebKitFeatureList *features { webkit_settings_get_all_features() })
-    {
-        if (WebKitFeature *push { webkit_feature_list_find(features, "PushAPI") })
-            webkit_settings_set_feature_enabled(webkit_web_view_get_settings(web), push, TRUE);
-
-        webkit_feature_list_unref(features);
-    }
+    App::Configure(webkit_web_view_get_settings(web));
 
     // See disconnectView()
     g_signal_connect(web, "load-changed", Callback(+[](WebKitWebView *web, WebKitLoadEvent event, BrowserWindow *self){
         const char *uri { webkit_web_view_get_uri(web) }, *title { webkit_web_view_get_title(web) };
 
+        for (Tab &tab : self->m_tabs)
+            if (tab.view->webView() == web)
+            {
+                tab.crashed = false;
+
+                if (event == WEBKIT_LOAD_COMMITTED && uri)
+                    tab.shown = uri;
+            }
+
         if (event == WEBKIT_LOAD_COMMITTED && uri)
             Library::Get()->visited(uri, title ? title : "");
+
+        if (event == WEBKIT_LOAD_FINISHED && Notifications::MayShow(uri))
+            Notifications::KeepIcon(web);
 
         if (event == WEBKIT_LOAD_FINISHED)
             for (const Tab &tab : self->m_tabs)
@@ -1086,8 +1089,32 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
         return TRUE;
     }), this);
 
-    g_signal_connect(web, "web-process-terminated", Callback(+[](WebKitWebView*, WebKitWebProcessTerminationReason, BrowserWindow *self){
-        self->later([self]{ self->tell("This page stopped working", "Reload it to try again."); });
+    g_signal_connect(web, "web-process-terminated", Callback(+[](WebKitWebView *web, WebKitWebProcessTerminationReason, BrowserWindow *self){
+        const auto tab { std::find_if(self->m_tabs.begin(), self->m_tabs.end(), [web](const Tab &tab){ return tab.view->webView() == web; }) };
+
+        if (tab == self->m_tabs.end())
+            return;
+
+        // Like Safari: it's loaded again, unless it has just happened too
+        static constexpr UInt64 Again { 30'000'000 };
+        const UInt64 now { CZTime::Us() };
+        const bool repeated { tab->crashTime && now - *tab->crashTime < Again };
+        tab->crashTime = now;
+        tab->crashed = true;
+        self->later([self, view = tab->view.get(), repeated]{
+            const auto it { self->tabOf(view) };
+
+            if (it == self->m_tabs.end())
+                return;
+
+            if (!repeated)
+                return webkit_web_view_reload(view->webView());
+
+            self->updateAddress();
+            self->update();
+            const std::string host { App::HostOf(it->uri()) };
+            self->tell(host.empty() ? "A problem repeatedly occurred with a page" : "A problem repeatedly occurred on “" + host + "”", "Reload it to try again.");
+        });
     }), this);
 }
 
@@ -1155,8 +1182,8 @@ void BrowserWindow::update() noexcept
 
 void BrowserWindow::updateAddress() noexcept
 {
-    if (m_current)
-        m_address.setPage(m_current->uri());
+    if (const auto it { tabOf(m_current) }; it != m_tabs.end())
+        m_address.setPage(it->uri());
 }
 
 void BrowserWindow::go(const std::string &text) noexcept
@@ -1209,6 +1236,11 @@ void BrowserWindow::zoom(double factor) noexcept
         return;
 
     WebKitWebView *web { m_current->webView() };
+
+    // Also what was zoomed by pinching
+    if (factor == 0.)
+        webkit_web_view_set_magnification(web, 1.);
+
     webkit_web_view_set_zoom_level(web, factor == 0. ? 1. : std::clamp(webkit_web_view_get_zoom_level(web) * factor, 0.3, 5.));
 }
 
@@ -1551,6 +1583,11 @@ void BrowserWindow::permission(WebKitPermissionRequest *request, WebKitWebView *
     // Weak: the window keeps the dialog until the next one, and a closed tab must release its camera
     const std::shared_ptr<GWeakRef> page { new GWeakRef, [](GWeakRef *ref){ g_weak_ref_clear(ref); delete ref; } };
     g_weak_ref_init(page.get(), web);
+
+    // Already: it may send the first one as soon as it's allowed
+    if (notifications)
+        Notifications::KeepIcon(web);
+
     later([this, held, page, site, what, more, icon, tile, uri, notifications, devicesUsed]{
         ask(site + " wants to " + what, more, { "Don't Allow", "Allow" }, [held, page, uri, notifications, devicesUsed](size_t button){
             // Not asked again, see the settings

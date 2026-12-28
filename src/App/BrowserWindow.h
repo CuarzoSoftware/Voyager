@@ -25,6 +25,7 @@
 #include <CZ/Marco/Roles/MMenu.h>
 #include <CZ/Marco/Roles/MToplevel.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,10 +62,12 @@ private:
         const CZ::AKWebView *opener { nullptr }; ///< The page it was opened from. Only to compare it
         CZ::UInt64 pin { 0 };                    ///< See Library::Pin. 0: it isn't pinned
         std::string waiting {};                  ///< Pinned and not shown yet: the page to load then
-
+        std::string shown {};                    ///< The last page it showed
+        bool crashed { false };                  ///< It stopped working and isn't being loaded again
+        std::optional<CZ::UInt64> crashTime {};  ///< The last time, in us
 
         /// The page's, or the one it'll have.
-        std::string uri() const noexcept { return waiting.empty() ? view->uri() : waiting; }
+        std::string uri() const noexcept { return !waiting.empty() ? waiting : crashed ? shown : view->uri(); }
     };
 
     /// To open it again, with its history.

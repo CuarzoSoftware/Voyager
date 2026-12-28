@@ -21,6 +21,11 @@ namespace VY
 
         static Notifications *Get() noexcept;
 
+        static std::string OriginOf(const char *uri) noexcept; ///< "https://example.org", empty if it has none
+        static bool MayShow(const char *uri) noexcept;         ///< The user allowed its site
+
+        bool anyShown() const noexcept { return !m_shown.empty(); }
+
         /// @param web The page that sends it, nullptr if it's a service worker.
         /// @return false if there's no way to show it.
         bool show(WebKitNotification *notification, WebKitWebView *web) noexcept;
@@ -31,7 +36,13 @@ namespace VY
         /// Remembers what the user chose for the site of @p uri.
         void allow(const std::string &uri, bool allowed) noexcept;
 
-        void reset() noexcept; ///< Forgets all of them: the sites ask again
+        void forget(const std::string &origin) noexcept; ///< Its site asks again
+
+        void reset() noexcept; ///< Forgets all of them
+
+        /// Keeps the logo of the site of @p web, for its notifications: they also come without any page of it open. Got again
+        /// once it's a week old.
+        static void KeepIcon(WebKitWebView *web) noexcept;
 
         /// Whether the site may send them, asked by its page.
         bool query(WebKitPermissionStateQuery *query) noexcept;

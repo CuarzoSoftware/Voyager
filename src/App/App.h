@@ -26,6 +26,8 @@ namespace VY
         void Init() noexcept;
         void Unload() noexcept;
 
+        void Configure(WebKitSettings *settings) noexcept; ///< The settings of all the pages
+
         BrowserWindow &NewWindow(std::string uri = {}) noexcept; ///< Empty: what's chosen in the settings
         void Activated(BrowserWindow *window) noexcept;
         /// Brings a page to the front: @p web, or one of the site @p origin if it's gone. Nothing if there isn't any.

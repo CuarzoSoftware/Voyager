@@ -95,6 +95,7 @@ public:
     {
         std::string searchEngine;                         ///< See App::CurrentEngine()
         std::string homepage { "https://www.google.com/" };
+        bool askNotifications { true };                   ///< Sites can ask for permission to send notifications
         std::string downloads;                            ///< The folder, empty: the user's one. See App::DownloadsFolder()
         bool windowsHomepage { true }, tabsHomepage { false }; ///< What new ones open: the homepage or the start page
         bool preventTracking { true };
@@ -107,7 +108,9 @@ public:
 
     const std::map<std::string, bool> &notificationSites() const noexcept { return m_notificationSites; }
     void setNotificationSite(const std::string &origin, bool allowed) noexcept;
-    void forgetNotificationSites() noexcept; ///< They ask again
+    void forgetNotificationSite(const std::string &origin) noexcept; ///< It asks again
+    void forgetNotificationSites() noexcept;
+    std::filesystem::path notificationIcon(const std::string &origin) const noexcept; ///< The file of the logo shown in its notifications (it may not exist)
     CZ::CZSignal<> onNotificationSitesChanged;
 
     /* The window: new ones are like the last one resized */

@@ -126,6 +126,7 @@ Library::Library(const fs::path &dir) noexcept : m_dir(dir), m_bookmarks(Load(di
             else if (name == "windows-homepage") m_settings.windowsHomepage = value == "1";
             else if (name == "tabs-homepage") m_settings.tabsHomepage = value == "1";
             else if (name == "prevent-tracking") m_settings.preventTracking = value == "1";
+            else if (name == "ask-notifications") m_settings.askNotifications = value == "1";
         }
 
     if (std::ifstream in { dir / "notifications" }; in)
@@ -197,19 +198,41 @@ void Library::edit(const std::function<void(Settings&)> &change) noexcept
         << "downloads " << m_settings.downloads << '\n'
         << "windows-homepage " << m_settings.windowsHomepage << '\n'
         << "tabs-homepage " << m_settings.tabsHomepage << '\n'
-        << "prevent-tracking " << m_settings.preventTracking << '\n';
+        << "prevent-tracking " << m_settings.preventTracking << '\n'
+        << "ask-notifications " << m_settings.askNotifications << '\n';
 }
 
 void Library::setNotificationSite(const std::string &origin, bool allowed) noexcept
 {
     m_notificationSites[origin] = allowed;
+
+    if (std::error_code error; !allowed)
+        fs::remove(notificationIcon(origin), error);
+
+    saveNotificationSites();
+}
+
+void Library::forgetNotificationSite(const std::string &origin) noexcept
+{
+    m_notificationSites.erase(origin);
+    std::error_code error;
+    fs::remove(notificationIcon(origin), error);
     saveNotificationSites();
 }
 
 void Library::forgetNotificationSites() noexcept
 {
     m_notificationSites.clear();
+    std::error_code error;
+    fs::remove_all(m_dir / "notification-icons", error);
     saveNotificationSites();
+}
+
+fs::path Library::notificationIcon(const std::string &origin) const noexcept
+{
+    std::string name { origin };
+    std::replace(name.begin(), name.end(), '/', '_');
+    return m_dir / "notification-icons" / (name + ".png");
 }
 
 void Library::saveNotificationSites() noexcept

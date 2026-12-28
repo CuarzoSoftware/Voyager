@@ -1,5 +1,6 @@
 #include <App/App.h>
 #include <App/BrowserWindow.h>
+#include <App/Push.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Marco/MApp.h>
 #include <CZ/Marco/MAppRequest.h>
@@ -20,6 +21,13 @@ int main(int argc, char **argv)
     {
         if (argv[i][0] == '-')
         {
+            // Used by its task (src/Task): only gives the sites their messages, without windows
+            if (!strcmp(argv[i], "--push"))
+            {
+                request.action = "push";
+                continue;
+            }
+
             printf("Usage: cz-voyager [ADDRESS...]\n\n"
                    "Browses the web. Each address (or file) is opened in a tab, of the window that's\n"
                    "already open if there's one.\n");
@@ -45,20 +53,33 @@ int main(int argc, char **argv)
     app->setRequestHandler([](const MAppRequest &request){
         BrowserWindow *window { App::Active() };
 
-        if (!window)
-            return;
+        if (request.action == "push")
+            return Push::Get()->deliver();
 
-        for (const std::string &uri : request.parameters)
-            window->newTab(uri);
+        // Without any it was started only for the messages
+        if (!window || request.parameters.empty())
+        {
+            window = &App::NewWindow(request.parameters.empty() ? "" : request.parameters[0]);
 
-        if (request.parameters.empty())
-            App::NewWindow();
+            for (size_t i = 1; i < request.parameters.size(); i++)
+                window->newTab(request.parameters[i], true);
+        }
+        else
+            for (const std::string &uri : request.parameters)
+                window->newTab(uri);
+
+        window->activate(request.activationToken);
     });
 
-    BrowserWindow &window { App::NewWindow(request.parameters.empty() ? "" : request.parameters[0]) };
+    if (request.action == "push")
+        Push::Get()->quitWhenIdle();
+    else
+    {
+        BrowserWindow &window { App::NewWindow(request.parameters.empty() ? "" : request.parameters[0]) };
 
-    for (size_t i = 1; i < request.parameters.size(); i++)
-        window.newTab(request.parameters[i], true);
+        for (size_t i = 1; i < request.parameters.size(); i++)
+            window.newTab(request.parameters[i], true);
+    }
 
     // For tests: how the current page is being drawn, each second
     CZTimer stats;

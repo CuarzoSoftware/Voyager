@@ -3,6 +3,11 @@
 #include <App/BrowserWindow.h>
 #include <App/Library.h>
 #include <App/Notifications.h>
+#include <App/SiteIcon.h>
+#include <CZ/AK/AKTheme.h>
+#include <CZ/AK/Nodes/AKFontIcon.h>
+#include <CZ/AK/Nodes/AKIconButton.h>
+#include <CZ/AK/Nodes/AKPressable.h>
 #include <CZ/Core/CZKeymap.h>
 #include <CZ/Core/CZWeak.h>
 #include <CZ/Core/Events/CZCloseEvent.h>
@@ -16,6 +21,86 @@ using namespace VY;
 
 using Settings = Library::Settings;
 
+static constexpr float MaxSites { 7.5f }; // Shown without scrolling
+
+/// An icon over its name.
+class SettingsWindow::Tab final : public AKPressable
+{
+public:
+    Tab(const std::string &name, const std::string &icon, AKNode *parent) noexcept :
+        AKPressable(CZBorderRadius::Make(6), parent), m_icon(icon, 24, this), m_name(name, this)
+    {
+        layout().setFlexDirection(YGFlexDirectionColumn);
+        layout().setAlignItems(YGAlignCenter);
+        layout().setJustifyContent(YGJustifyCenter);
+        layout().setGap(YGGutterRow, 2.f);
+        layout().setPadding(YGEdgeHorizontal, 8.f);
+        layout().setMinWidth(64.f);
+        layout().setHeight(48.f);
+        m_icon.setPassive();
+        m_name.setPassive();
+        m_name.setFontSize(11.f);
+        setSelected(false);
+    }
+
+    void setSelected(bool selected) noexcept
+    {
+        m_selected = selected;
+        // Lighter with dark mode: the accent color can't be read there in a small text
+        const CZAdaptiveColor color { selected ? CZAdaptiveColor(0xFF007AFF, 0xFF6CB4FF) : CZAdaptiveColor(AKTheme::SecondaryLabel) };
+        m_icon.setColor(color);
+        m_name.setTextColor(color);
+        updateState();
+    }
+
+protected:
+    void updateState() noexcept override
+    {
+        setBackgroundColor(m_selected ? CZAdaptiveColor(0x12000000, 0x1AFFFFFF) : pressed() ? CZAdaptiveColor(0x0D000000, 0x12FFFFFF) : CZAdaptiveColor(0));
+    }
+
+private:
+    AKFontIcon m_icon;
+    AKText m_name;
+    bool m_selected { false };
+};
+
+/// A site, and whether it can send notifications.
+class SettingsWindow::SiteRow final : public AKFormRow
+{
+public:
+    SiteRow(AKNode *parent) noexcept : AKFormRow("", parent)
+    {
+        layout().setHeight(MinHeight);
+        layout().setFlexShrink(0.f);
+        trailing.layout().setGap(YGGutterColumn, 8.f);
+        title.setTruncates(true);
+
+        // Later: the row may be another one's by then, or be destroyed
+        m_allowed.onSelected.subscribe(this, [this](size_t index){
+            CZTimer::OneShot(0, [origin = m_origin, index](CZTimer*){ Notifications::Get()->allow(origin, index == 0); });
+        });
+        m_remove.onClick.subscribe(this, [this](const auto&){
+            CZTimer::OneShot(0, [origin = m_origin](CZTimer*){ Notifications::Get()->forget(origin); });
+        });
+    }
+
+    void show(const std::string &origin, bool allowed, bool separated) noexcept
+    {
+        m_origin = origin;
+        m_icon.setURI(origin);
+        title.setText(App::HostOf(origin));
+        m_allowed.setSelectedIndex(allowed ? 0 : 1);
+        separator.setVisible(separated);
+    }
+
+private:
+    std::string m_origin;
+    SiteIcon m_icon { 20, &leading };
+    MPopUpButton m_allowed { { "Allow", "Deny" }, &trailing };
+    AKIconButton m_remove { "cancel", 18, &trailing };
+};
+
 SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
 {
     setClosesOnEscape(true);
@@ -24,11 +109,28 @@ SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
     m_content.layout().setPadding(YGEdgeTop, 12.f);
     m_content.layout().setGap(YGGutterRow, 16.f);
 
-    for (AKFormRow *row : { &m_homepageRow, &m_notificationsRow, &m_historyRow, &m_cacheRow, &m_dataRow })
+    for (AKFormRow *row : { &m_homepageRow, &m_historyRow, &m_cacheRow, &m_dataRow })
         row->trailing.layout().setGap(YGGutterColumn, 8.f);
 
-    for (AKButton *button : { &m_useCurrent, &m_resetNotifications, &m_clearHistory, &m_clearCache, &m_clearData })
+    for (AKButton *button : { &m_useCurrent, &m_removeAll, &m_clearHistory, &m_clearCache, &m_clearData })
         button->setStyle(AKButton::Style::Secondary);
+
+    /* Tabs */
+
+    m_tabBar.layout().setJustifyContent(YGJustifyCenter);
+    m_tabBar.layout().setGap(YGGutterColumn, 6.f);
+
+    for (const auto &[name, icon] : { std::pair("General", "settings"), std::pair("Privacy", "back_hand"), std::pair("Notifications", "notifications") })
+    {
+        Tab &tab { *m_tabButtons.emplace_back(std::make_unique<Tab>(name, icon, &m_tabBar)) };
+        tab.onClick.subscribe(this, [this, index = m_tabButtons.size() - 1](const auto&){
+            keepHomepage();
+            select(index);
+        });
+    }
+
+    for (AKContainer &pane : m_panes)
+        pane.layout().setGap(YGGutterRow, 16.f);
 
     m_homepage.layout().setWidth(220.f);
     m_engineRow.setSubtitle("For what’s typed in the address field that isn’t an address.");
@@ -73,10 +175,6 @@ SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
         Library::Get()->edit([on](Settings &s){ s.preventTracking = on; });
         App::ApplySettings();
     });
-    Library::Get()->onNotificationSitesChanged.subscribe(this, [this]{ updateNotifications(); });
-    m_resetNotifications.onClick.subscribe(this, [this](const auto&){
-        confirm("Forget which sites can send notifications?", "They’ll ask you again.", "Reset", []{ Notifications::Get()->reset(); });
-    });
     m_clearHistory.onClick.subscribe(this, [this](const auto&){
         confirm("Clear the history?", "The list of the pages you visited is deleted. The cookies and the bookmarks are kept.", "Clear History", []{ Library::Get()->clearHistory(); });
     });
@@ -100,21 +198,61 @@ SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
             });
         });
     });
+
+    /* Notifications */
+
+    m_askRow.setSubtitle("Otherwise they can’t, without telling you.");
+    m_ask.onToggled.subscribe(this, [](bool on){ Library::Get()->edit([on](Settings &s){ s.askNotifications = on; }); });
+    m_sitesScroll.layout().setWidthPercent(100.f);
+    m_sitesList.layout().setWidthPercent(100.f);
+    m_sitesList.layout().setFlexShrink(0.f);
+    m_noSites.setText("The websites that ask to send you notifications appear here.");
+    m_noSites.setFontSize(12.f);
+    m_noSites.setTextColor(AKTheme::SecondaryLabel);
+    m_noSites.layout().setAlignSelf(YGAlignCenter);
+    m_noSites.layout().setMargin(YGEdgeVertical, 22.f);
+    m_sitesFooter.layout().setJustifyContent(YGJustifyFlexEnd);
+    Library::Get()->onNotificationSitesChanged.subscribe(this, [this]{ updateNotifications(); });
+    m_removeAll.onClick.subscribe(this, [this](const auto&){
+        confirm("Remove all the websites?", "None of them will send you notifications until you allow it again.", "Remove All", []{ Notifications::Get()->reset(); });
+    });
+
+    select(0);
 }
 
 SettingsWindow::~SettingsWindow() noexcept { showDialog(nullptr); }
+
+void SettingsWindow::select(size_t tab) noexcept
+{
+    for (size_t i = 0; i < m_panes.size(); i++)
+    {
+        m_panes[i].setVisible(i == tab);
+        m_tabButtons[i]->setSelected(i == tab);
+    }
+
+    if (mapped())
+        fit();
+}
+
+void SettingsWindow::fit() noexcept
+{
+    // Without the height of the previous tab, that would be part of it
+    setMinSize(SkISize::Make(Int32(Width), 0));
+    setMaxSize(SkISize::Make(Int32(Width), 0));
+    layout().setHeightAuto();
+    const Int32 height { minContentSize().height() };
+    layout().setHeight(float(height));
+    const SkISize size { SkISize::Make(Int32(Width), height) };
+    setMinSize(size);
+    setMaxSize(size);
+}
 
 void SettingsWindow::open(const std::string &activationToken) noexcept
 {
     if (!mapped())
     {
         update();
-
-        // Always the size of its content
-        layout().setHeight(float(minContentSize().height()));
-        const SkISize size { SkISize::Make(Int32(Width), minContentSize().height()) };
-        setMinSize(size);
-        setMaxSize(size);
+        fit();
         setKeyboardFocus(true);
         setMapped(true);
     }
@@ -131,6 +269,7 @@ void SettingsWindow::update() noexcept
     m_homepage.setText(settings.homepage);
     m_engine.setSelectedIndex(size_t(&App::CurrentEngine() - App::SearchEngines().data()));
     m_tracking.setOn(settings.preventTracking);
+    m_ask.setOn(settings.askNotifications);
     updateNotifications();
 
     // The usual folder, the one chosen (if it's another one) and to choose it
@@ -146,20 +285,28 @@ void SettingsWindow::update() noexcept
 
 void SettingsWindow::updateNotifications() noexcept
 {
-    constexpr size_t MaxShown { 2 };
     const auto &sites { Library::Get()->notificationSites() };
-    std::string names;
-    size_t allowed { 0 };
+    size_t i { 0 };
 
-    for (const auto &[origin, may] : sites)
-        if (may && ++allowed <= MaxShown)
-            names += (names.empty() ? "" : ", ") + App::HostOf(origin);
+    while (m_siteRows.size() > sites.size())
+        m_siteRows.pop_back();
 
-    if (allowed > MaxShown)
-        names += " and " + std::to_string(allowed - MaxShown) + " more";
+    for (const auto &[origin, allowed] : sites)
+    {
+        if (i == m_siteRows.size())
+            m_siteRows.emplace_back(std::make_unique<SiteRow>(&m_sitesList));
 
-    m_notificationsRow.setSubtitle(names.empty() ? "No site can send them." : names + " can send them.");
-    m_resetNotifications.setEnabled(!sites.empty());
+        m_siteRows[i]->show(origin, allowed, i > 0);
+        i++;
+    }
+
+    m_sitesScroll.setVisible(!sites.empty());
+    m_sitesScroll.layout().setHeight(std::min(float(sites.size()), MaxSites) * AKFormRow::MinHeight);
+    m_noSites.setVisible(sites.empty());
+    m_removeAll.setEnabled(!sites.empty());
+
+    if (mapped())
+        fit();
 }
 
 void SettingsWindow::updateCache() noexcept

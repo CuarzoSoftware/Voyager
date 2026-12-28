@@ -27,8 +27,19 @@
 * One field for addresses and searches, with several search engines
 * Drag and drop of pictures, links and text, also with other apps
 * Downloads
-* Notifications of the sites
+* Notifications of the sites, also while it's closed (see below)
 * Video calls, with the camera, the microphone and the screen
+
+### Push notifications
+
+Sites that you allow can send you notifications while Voyager is closed. A small background task, run by
+[Taskd](https://github.com/CuarzoSoftware/Taskd), receives them through Mozilla's push service, the one Firefox uses.
+
+* It only connects while there's a site subscribed.
+* The messages are encrypted by the sites: the service sees when they're sent and to which subscription, not what they say.
+* Which sites can send them is chosen in Settings, in Notifications.
+
+This project isn't affiliated with Mozilla.
 
 ### Building
 

@@ -1,3 +1,4 @@
 self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(clients.claim()));
 self.addEventListener("notificationclick",e=>{e.waitUntil((async()=>{for(const c of await clients.matchAll({includeUncontrolled:true}))c.postMessage("clicked "+e.notification.title);e.notification.close();await clients.openWindow(e.notification.data.u)})())});
 self.addEventListener("notificationclose",e=>{e.waitUntil((async()=>{for(const c of await clients.matchAll({includeUncontrolled:true}))c.postMessage("closed")})())});
+self.addEventListener("push",e=>{e.waitUntil((async()=>{const t=e.data?e.data.text():"(nothing)";if(t=="silent")return;const s=await self.registration.pushManager.getSubscription();await self.registration.showNotification("Pushed",{body:t+(s?"":" (no subscription?)"),data:{u:"/bars.html?pushed"}})})())});
