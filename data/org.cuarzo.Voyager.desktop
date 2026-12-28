@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Voyager
+GenericName=Web Browser
+Comment=Browse the web
+Exec=cz-voyager %U
+Icon=org.cuarzo.Voyager
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=org.cuarzo.Voyager
+Keywords=Voyager;Browser;Web;Internet;

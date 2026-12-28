@@ -1,0 +1,12 @@
+<!doctype html><title>Notif</title><body style="font:20px sans-serif"><button id=p style="position:fixed;left:20px;top:20px;width:200px;height:60px">Ask</button><button id=n style="position:fixed;left:240px;top:20px;width:200px;height:60px">Page</button><button id=s style="position:fixed;left:460px;top:20px;width:200px;height:60px">Worker</button><button id=u style="position:fixed;left:680px;top:20px;width:200px;height:60px">Push</button><pre id=o style="margin-top:110px"></pre><script>
+const l=x=>{o.textContent+=x+"\n"};l("perm "+Notification.permission+" push "+("PushManager" in window)+" sw "+!!navigator.serviceWorker);
+navigator.permissions?.query({name:"notifications"}).then(r=>l("query "+r.state),e=>l("query "+e));
+p.onclick=()=>Notification.requestPermission().then(r=>l("asked "+r));
+n.onclick=()=>{const x=new Notification("From <b>page</b>",{body:"Hello & bye <i>x</i>",tag:"t"});x.onshow=()=>l("show");x.onclick=()=>l("click");x.onclose=()=>l("close");x.onerror=()=>l("error")};
+s.onclick=async()=>{try{await navigator.serviceWorker.register("sw.js");const r=await navigator.serviceWorker.ready;await r.showNotification("From worker",{body:"Service",data:{u:"/bars.html"}});l("sw shown")}catch(e){l("sw "+e)}};
+// Expected: AbortError, there's no push service (and permission is asked first)
+u.onclick=async()=>{try{await navigator.serviceWorker.register("sw.js");const r=await navigator.serviceWorker.ready;const k=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]);
+l("state "+await r.pushManager.permissionState({userVisibleOnly:true})+" sub "+await r.pushManager.getSubscription());
+await r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:await crypto.subtle.exportKey("raw",k.publicKey)});l("subscribed?!")}catch(e){l("push "+e.name+": "+e.message+" perm "+Notification.permission)}};
+navigator.serviceWorker?.addEventListener("message",e=>l("msg "+e.data));
+</script></body>

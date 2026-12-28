@@ -1,0 +1,26 @@
+<!doctype html><title>Call</title><style>body{font:14px sans-serif;margin:12px}button{width:110px;height:36px}video{width:320px;height:240px;background:#222}pre{height:200px;overflow:auto}</style>
+<!-- Serve it over http://localhost and run Voyager with CZ_VOYAGER_MOCK_CAPTURE=1 to use fake devices.
+"Call" connects two peers in this page; "Dial", two windows with this page. -->
+<div><button id=a>Both</button><button id=c>Camera</button><button id=m>Mic</button><button id=d>Screen</button><button id=l>Call</button><button id=w>Dial</button><button id=h>Stop</button></div>
+<video id=v autoplay playsinline muted></video> <video id=r autoplay playsinline muted></video><pre id=o></pre><script>
+const $=i=>document.getElementById(i),log=x=>{$("o").textContent+=x+"\n"};let s,pcs=[];
+log("RTC "+typeof RTCPeerConnection+" gUM "+!!navigator.mediaDevices?.getUserMedia+" gDM "+!!navigator.mediaDevices?.getDisplayMedia);
+const names=async()=>log("devices "+(await navigator.mediaDevices.enumerateDevices()).map(d=>d.kind+":"+(d.label||"?")).join(", "));
+const get=async f=>{try{s=await f();$("v").srcObject=s;for(const t of s.getTracks()){log(t.kind+" "+t.label+" "+JSON.stringify(t.getSettings()));t.onmute=()=>log(t.kind+" muted");t.onunmute=()=>log(t.kind+" unmuted");t.onended=()=>log(t.kind+" ended")}await names()}catch(e){log(e.name+": "+e.message)}};
+$("a").onclick=()=>get(()=>navigator.mediaDevices.getUserMedia({video:true,audio:true}));
+$("c").onclick=()=>get(()=>navigator.mediaDevices.getUserMedia({video:true}));
+$("m").onclick=()=>get(()=>navigator.mediaDevices.getUserMedia({audio:true}));
+$("d").onclick=()=>get(()=>navigator.mediaDevices.getDisplayMedia({video:true}));
+$("h").onclick=()=>{s?.getTracks().forEach(t=>t.stop());pcs.forEach(p=>p.close());pcs=[]};
+const show=p=>{p.ontrack=e=>{log("got "+e.track.kind);$("r").srcObject=e.streams[0]};p.onconnectionstatechange=()=>log("connection "+p.connectionState);pcs.push(p);
+const t=setInterval(async()=>{if(p.connectionState=="closed")return clearInterval(t);let x="";(await p.getStats()).forEach(i=>{if(i.type=="inbound-rtp")x+=i.kind+" bytes "+i.bytesReceived+" frames "+(i.framesDecoded??"-")+"; "});window.stats=x;if(x)document.title=x},1000);return p};
+$("l").onclick=async()=>{try{const cf=window.CF||{},A=new RTCPeerConnection(cf),B=show(new RTCPeerConnection(cf));pcs.push(A);const link=(X,Y)=>{const q=[];X.onicecandidate=e=>{if(!e.candidate)return;q.push(e.candidate);Y.flush()};Y.flush=()=>{while(Y.remoteDescription&&q.length)Y.addIceCandidate(q.shift()).catch(x=>log("ice "+x))}};link(A,B);link(B,A);
+s.getTracks().forEach(t=>A.addTrack(t,s));const ch=A.createDataChannel("x");ch.onmessage=e=>log("echo "+e.data);ch.onopen=()=>ch.send("hello");B.ondatachannel=e=>{e.channel.onmessage=m=>e.channel.send(m.data)};
+await A.setLocalDescription(await A.createOffer());await B.setRemoteDescription(A.localDescription);B.flush();await B.setLocalDescription(await B.createAnswer());await A.setRemoteDescription(B.localDescription);A.flush();
+log("codecs "+[...B.localDescription.sdp.matchAll(/a=rtpmap:\d+ (\S+)/g)].map(x=>x[1]).join(" "))}catch(e){log(e.name+": "+e.message)}};
+// Two windows: each has its own web process or not, but the call goes through the network anyway
+const bus=new BroadcastChannel("call");let W;const wait=[];const peer=()=>{W=show(new RTCPeerConnection());W.onicecandidate=e=>e.candidate&&bus.postMessage({ice:e.candidate.toJSON()});s?.getTracks().forEach(t=>W.addTrack(t,s));return W};
+const flush=()=>{while(wait.length)W.addIceCandidate(wait.shift())};
+bus.onmessage=async({data:x})=>{try{if(x.offer){peer();await W.setRemoteDescription(x.offer);await W.setLocalDescription(await W.createAnswer());bus.postMessage({answer:W.localDescription.toJSON()});flush()}else if(x.answer){await W.setRemoteDescription(x.answer);flush()}else if(x.ice){wait.push(x.ice);if(W?.remoteDescription)flush()}}catch(e){log("dial "+e)}};
+$("w").onclick=async()=>{try{peer();await W.setLocalDescription(await W.createOffer());bus.postMessage({offer:W.localDescription.toJSON()})}catch(e){log("dial "+e)}};
+</script>

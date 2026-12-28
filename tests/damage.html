@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>damage</title>
+<style>body{margin:0;background:#fff}div{position:absolute;width:40px;height:40px}</style>
+<!-- Two small boxes far from each other, moved each frame: what's redrawn should be only them -->
+<div id="a" style="left:20px;top:20px;background:red"></div><div id="b" style="right:20px;bottom:20px;background:blue"></div>
+<script>let n=0;(function f(){n++;a.style.top=20+n%60+'px';b.style.bottom=20+n%60+'px';requestAnimationFrame(f)})();
+let last=0;setInterval(()=>{document.title=(n-last)+' fps';last=n},1000)</script>

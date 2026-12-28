@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The Voyager probe among the stars -->
+  <defs>
+    <linearGradient id="space" x1="512" y1="64" x2="512" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#081238"/>
+      <stop offset="0.6" stop-color="#1a4fc0"/>
+      <stop offset="1" stop-color="#5cc4ff"/>
+    </linearGradient>
+    <linearGradient id="bowl" x1="-240" y1="0" x2="240" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#b3caee"/>
+    </linearGradient>
+    <linearGradient id="dish" x1="-240" y1="0" x2="240" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#94b5e8"/>
+      <stop offset="1" stop-color="#eaf2ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#space)"/>
+  <g fill="#fff"><circle cx="190" cy="250" r="8" opacity="0.9"/><circle cx="300" cy="150" r="6" opacity="0.6"/><circle cx="610" cy="132" r="6" opacity="0.8"/><circle cx="842" cy="208" r="10" opacity="0.95"/><circle cx="888" cy="430" r="6" opacity="0.7"/><circle cx="140" cy="400" r="6" opacity="0.6"/><circle cx="236" cy="836" r="8" opacity="0.85"/><circle cx="640" cy="872" r="6" opacity="0.7"/><circle cx="866" cy="700" r="7" opacity="0.75"/></g>
+  
+  <g transform="translate(506 520) rotate(-30) scale(1.06)">
+    <path stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="#dbe7fb" stroke-width="20" d="M0 40H-300M0 40H300"/><path stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="#dbe7fb" stroke-width="11" d="M30 150L120 384"/><g fill="#fff" transform="translate(-298 40) rotate(0)"><rect x="-72" y="-25" width="44" height="50" rx="10"/><rect x="-22" y="-25" width="44" height="50" rx="10"/><rect x="28" y="-25" width="44" height="50" rx="10"/></g><g transform="translate(306 40) rotate(0)"><rect x="-36" y="-36" width="72" height="72" rx="16" fill="#fff"/><circle r="15" fill="#5580c4"/></g><rect x="-76" y="169" width="152" height="85" rx="16" fill="#7fa3dc"/><path d="M-258 -44A258 247 0 0 0 258 -44Z" fill="url(#bowl)"/><ellipse cy="-44" rx="258" ry="150" fill="#fff"/><ellipse cy="-44" rx="245" ry="142" fill="url(#dish)"/><path stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="#5580c4" stroke-width="15" d="M0 67L0 -174M-165 -99L0 -174M165 -99L0 -174"/><circle cy="-174" r="37" fill="#fff"/>
+  </g>
+</svg>

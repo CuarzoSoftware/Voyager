@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>drag</title>
+<style>
+body { font: 16px sans-serif; margin: 20px; }
+#row { display: flex; gap: 20px; align-items: flex-start; }
+#box { width: 120px; height: 80px; background: #38f; color: white; border-radius: 8px; padding: 8px; box-sizing: border-box; }
+#zone { width: 300px; height: 160px; border: 2px dashed #888; margin-top: 20px; }
+#zone.over { background: #cfc; }
+textarea { width: 300px; height: 80px; }
+</style>
+<div id="row">
+<img id="photo" src="photo.jpg" width="300" height="200" alt="A photo">
+<img id="svg" width="100" height="100" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><circle cx='5' cy='5' r='5' fill='red'/></svg>">
+<a id="link" href="https://example.org/some/page">A link to an example</a>
+<div id="box" draggable="true">Draggable</div>
+</div>
+<p id="text">Some text to be selected and dragged out.</p>
+<textarea id="area">Drop text here. </textarea>
+<div id="zone">Drop zone</div>
+<pre id="log"></pre>
+<script>
+// What happened is kept in the title
+const log = []
+function note(what) { log.push(what); document.title = log.slice(-9).join(' '); document.getElementById('log').textContent = log.join('\n') }
+const zone = document.getElementById('zone'), box = document.getElementById('box')
+box.ondragstart = e => { e.dataTransfer.setData('text/plain', 'the box'); e.dataTransfer.setData('app/custom', 'mine'); e.dataTransfer.effectAllowed = 'copyMove'; note('start') }
+document.addEventListener('dragend', e => note('end:' + e.dataTransfer.dropEffect))
+zone.ondragenter = () => { zone.className = 'over'; note('enter') }
+zone.ondragleave = () => { zone.className = ''; note('leave') }
+zone.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = e.dataTransfer.effectAllowed == 'copyMove' ? 'move' : 'copy' }
+zone.ondrop = async e => {
+    e.preventDefault(); zone.className = ''
+    const d = e.dataTransfer
+    note('drop[' + d.getData('text/plain') + '|' + d.getData('app/custom') + '|' + d.getData('text/uri-list') + '|' + d.files.length + ']')
+    if (d.files.length) note('file[' + d.files[0].name + ':' + (await d.files[0].text()).trim() + ']')
+}
+document.addEventListener('click', e => note('click:' + (e.target.id || e.target.tagName)))
+</script>

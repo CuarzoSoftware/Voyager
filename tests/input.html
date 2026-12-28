@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>start</title>
+<style>body{margin:0;font:16px sans-serif;height:3000px;background:#fff}
+#box{position:absolute;left:300px;top:40px;width:40px;height:40px;background:red}
+.corner{position:fixed;width:10px;height:10px;background:#00f}</style>
+<div class="corner" style="left:0;top:0"></div><div class="corner" style="right:0;bottom:0"></div>
+<div style="padding:20px"><input id="t" placeholder="type here" style="width:200px;height:30px"><br><br>
+<select id="s"><option>One<option>Two<option disabled>Three<option>Four</select><br><br>
+<a id="a" href="#x">a link</a> <button id="b">button</button> <button id="al">alert</button> <a href="input.html" target="_blank">new page</a>
+<pre id="log"></pre></div><div id="box"></div>
+<script>
+const seen=[];function log(s){seen.push(s);document.title=seen.slice(-4).join(' | ');document.getElementById('log').textContent=seen.slice(-12).join('\n')}
+for(const n of ['click','dblclick','auxclick','contextmenu','paste','change'])addEventListener(n,e=>log(n+' '+(e.target.id||e.target.tagName)+(n=='change'?'='+e.target.value:'')+(e.clientX!==undefined?' '+e.clientX+','+e.clientY:'')));
+addEventListener('keydown',e=>log('down '+e.key+' '+e.code+(e.ctrlKey?' ctrl':'')+(e.repeat?' repeat':'')));
+addEventListener('scroll',()=>log('scroll '+scrollY));addEventListener('focus',()=>log('focus'));addEventListener('blur',()=>log('blur'));
+document.addEventListener('visibilitychange',()=>log(document.visibilityState));
+document.getElementById('al').onclick=()=>{alert('hello');log('alert closed')};
+log('dpr '+devicePixelRatio+' '+innerWidth+'x'+innerHeight+' '+matchMedia('(prefers-color-scheme: dark)').matches);
+</script>

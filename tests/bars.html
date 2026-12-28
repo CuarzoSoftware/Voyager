@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Colors below the toolbar</title>
+<link rel="icon" href="icon.png">
+<style>
+html { scroll-padding-top: 40px; scroll-behavior: auto; }
+body { font: 16px sans-serif; margin: 0; }
+header { position: sticky; top: 0; height: 40px; background: #223; color: white; line-height: 40px; padding: 0 20px; }
+section { height: 260px; padding: 20px; box-sizing: border-box; color: white; font-size: 40px; }
+#fixed { position: fixed; right: 20px; bottom: 20px; background: gold; padding: 10px; }
+</style>
+<p style="height: 60px; margin: 20px">Scroll: each color goes below the toolbar, blurred. The dark bar stops right under it.
+<a href="#s7">To the seventh</a> <select id="sel"><option>One<option>Two<option>Three</select></p>
+<header id="head">Sticky header <a style="color: #9cf" href="long.html">long</a></header>
+<div id="all"></div>
+<div id="fixed">Fixed</div>
+<script>
+const colors = ['#e33', '#38f', '#2a4', '#fa0', '#92c', '#0aa', '#e5a', '#555']
+for (let i = 0; i < 24; i++) {
+    const s = document.createElement('section')
+    s.id = 's' + i; s.textContent = 'Section ' + i; s.style.background = colors[i % 8]
+    document.getElementById('all').append(s)
+}
+// Where the pointer is, to compare it with where it was clicked
+addEventListener('click', e => { document.title = 'click ' + e.clientX + ',' + e.clientY + ' ' + (e.target.id || e.target.tagName) + ' h' + innerHeight })
+</script>
