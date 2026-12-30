@@ -79,6 +79,11 @@ static void DownloadStarted(WebKitNetworkSession*, WebKitDownload *download, gpo
     if (g_object_get_data(G_OBJECT(download), QuietKey))
         return;
 
+    // The ones that finished before don't count for the progress of these
+    if (!App::Downloading())
+        for (App::Download &d : s_downloads)
+            d.current = false;
+
     App::Download added;
     added.name = "Download";
     added.handle = download;
@@ -94,6 +99,9 @@ static void DownloadStarted(WebKitNetworkSession*, WebKitDownload *download, gpo
         {
             d->path = path;
             d->name = path.filename();
+
+            if (WebKitURIResponse *response { webkit_download_get_response(download) })
+                d->total = webkit_uri_response_get_content_length(response);
         }
 
         webkit_download_set_destination(download, path.c_str());
@@ -358,6 +366,27 @@ const App::SearchEngine &App::CurrentEngine() noexcept
 }
 
 const std::vector<App::Download> &App::Downloads() noexcept { return s_downloads; }
+
+bool App::Downloading() noexcept
+{
+    return std::any_of(s_downloads.begin(), s_downloads.end(), [](const Download &d){ return d.state == Download::Running; });
+}
+
+std::optional<double> App::DownloadsProgress() noexcept
+{
+    double done { 0. }, total { 0. };
+    bool known { false };
+
+    for (const Download &d : s_downloads)
+        if (d.current && d.state != Download::Failed && d.total > 0)
+        {
+            known |= d.state == Download::Running;
+            done += d.progress * double(d.total);
+            total += double(d.total);
+        }
+
+    return known ? std::optional(done / total) : std::nullopt;
+}
 
 void App::CancelDownload(const std::string &path) noexcept
 {

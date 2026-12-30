@@ -5,6 +5,7 @@
 #include <CZ/Marco/Marco.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <wpe/webkit.h>
@@ -20,6 +21,8 @@ namespace VY
         {
             std::string name, path;
             double progress { 0. };
+            CZ::UInt64 total { 0 };     ///< Its size in bytes, 0 if the site doesn't say it
+            bool current { true };      ///< Started since the last time that nothing was being downloaded
             enum State { Running, Done, Failed } state { Running };
             void *handle { nullptr }; // The WebKitDownload, while it's running
         };
@@ -38,6 +41,8 @@ namespace VY
         void InitMenuBar() noexcept;
 
         const std::vector<Download> &Downloads() noexcept;
+        bool Downloading() noexcept;
+        std::optional<double> DownloadsProgress() noexcept; ///< Of all the current ones together. Unset if it isn't known
         void CancelDownload(const std::string &path) noexcept;
         void ClearDownloads() noexcept;
 

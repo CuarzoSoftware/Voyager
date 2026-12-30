@@ -2,6 +2,7 @@
 #define VY_BROWSERWINDOW_H
 
 #include <App/App.h>
+#include <App/DownloadsButton.h>
 #include <App/DownloadsPopover.h>
 #include <App/HistoryButton.h>
 #include <App/LoginPanel.h>
@@ -151,7 +152,7 @@ private:
     HistoryButton m_forward { "chevron_right", &m_left };
     SmartField m_address { &m_toolbar };
     CZ::AKContainer m_right { YGFlexDirectionRow, false, &m_toolbar };
-    CZ::AKToolbarButton m_downloads { "arrow_circle_down", &m_right };
+    DownloadsButton m_downloads { &m_right };
     CZ::AKToolbarButton m_share { "ios_share", &m_right };
     CZ::AKToolbarButton m_newTab { "add", &m_right };
     CZ::AKToolbarButton m_showOverview { "filter_none", &m_right };

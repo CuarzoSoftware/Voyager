@@ -1425,6 +1425,7 @@ void BrowserWindow::showPageMenu(AKWebView &view, const AKWebMenu &menu) noexcep
 void BrowserWindow::downloadsChanged() noexcept
 {
     m_downloads.setVisible(!App::Downloads().empty());
+    m_downloads.setRunning(App::Downloading(), App::DownloadsProgress());
 
     if (App::Downloads().empty())
         m_downloadsPopover.setMapped(false);

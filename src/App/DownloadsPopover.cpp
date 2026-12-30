@@ -59,6 +59,7 @@ public:
         m_state.setText(download.state == App::Download::Failed ? "Not downloaded" : "Downloaded");
         m_state.setVisible(!running);
         m_progress.setVisible(running);
+        m_progress.setIndeterminate(running && !download.total);
         m_progress.setValue(float(download.progress));
         m_action.icon.setIconFromName(running ? "cancel" : "search");
         m_action.setVisible(download.state != App::Download::Failed);
