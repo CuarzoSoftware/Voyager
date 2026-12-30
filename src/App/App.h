@@ -2,6 +2,7 @@
 #define VY_APP_H
 
 #include <CZ/Core/Cuarzo.h>
+#include <CZ/Marco/Marco.h>
 #include <functional>
 #include <memory>
 #include <string>
@@ -67,6 +68,9 @@ namespace VY
         /* Settings */
 
         void ApplySettings() noexcept; ///< The ones of the session
+
+        /// The screen pages see and go in step with.
+        void SetScreen(const CZ::MScreen &screen) noexcept;
         std::string DownloadsFolder() noexcept;
 
         enum Data { Cache, SiteData }; ///< SiteData: cookies and what the sites keep

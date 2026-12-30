@@ -81,9 +81,7 @@ BrowserWindow::BrowserWindow() noexcept
             return;
 
         for (MScreen *screen : screens())
-            for (const auto &mode : screen->props().modes)
-                if (mode.isCurrent)
-                    AKWebPlatform::SetRefreshRate(mode.refresh);
+            App::SetScreen(*screen);
 
         AKWebPlatform::FrameDue();
     });

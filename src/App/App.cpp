@@ -10,6 +10,7 @@
 #include <CZ/AK/Web/AKWebPlatform.h>
 #include <CZ/Heaven/Client/HNClient.h>
 #include <CZ/Marco/MApp.h>
+#include <CZ/Marco/MScreen.h>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -149,6 +150,10 @@ void App::Init() noexcept
     ApplySettings();
     AKGLibLoop::Get();
 
+    // Until a window is shown in one, so the first page also sees a real one
+    if (!MApp::Get()->screens().empty())
+        SetScreen(*MApp::Get()->screens().front());
+
     // Service workers have the settings of the first page made, when it's made. They also run without any
     if (WPEDisplay *display { AKWebPlatform::Display() })
     {
@@ -173,8 +178,11 @@ void App::Configure(WebKitSettings *settings) noexcept
 
     if (WebKitFeatureList *features { webkit_settings_get_all_features() })
     {
-        if (WebKitFeature *push { webkit_feature_list_find(features, "PushAPI") })
-            webkit_settings_set_feature_enabled(settings, push, TRUE);
+        // FileSystem: only files private to each site, not the user's. Off in WebKit for Linux, but sites expect it as Safari
+        // has it (e.g. file.io can't take the files dropped on it otherwise)
+        for (const char *name : { "PushAPI", "FileSystem" })
+            if (WebKitFeature *feature { webkit_feature_list_find(features, name) })
+                webkit_settings_set_feature_enabled(settings, feature, TRUE);
 
         webkit_feature_list_unref(features);
     }
@@ -256,6 +264,19 @@ void App::InitMenuBar() noexcept
     // The bar's own "Settings…" item, in the menu with the app's name ("About" is MApp's)
     if (auto heaven { MApp::Get()->heaven() })
         heaven->onSettings.subscribe(MApp::Get().get(), [heaven = heaven.get()]{ OpenSettings(heaven->activationToken()); }); // Not its owner: the listener would outlive it
+}
+
+void App::SetScreen(const MScreen &screen) noexcept
+{
+    const auto &props { screen.props() };
+
+    for (const auto &mode : props.modes)
+        if (mode.isCurrent)
+            AKWebPlatform::SetRefreshRate(mode.refresh);
+
+    const SkIPoint pos { props.logicalPos.value_or(props.pos) };
+    const SkISize size { screen.logicalSize() };
+    AKWebPlatform::SetScreen(SkIRect::MakeXYWH(pos.x(), pos.y(), size.width(), size.height()), props.physicalSize, props.scale);
 }
 
 void App::ApplySettings() noexcept { webkit_network_session_set_itp_enabled(s_session, s_library->settings().preventTracking); }
