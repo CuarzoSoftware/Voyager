@@ -33,7 +33,9 @@ namespace VY
         void setPinned(bool pinned) noexcept;
 
         /// Where it is in the bar, see TabBar.
-        void setSpan(float left, float width) noexcept;
+        /// @param left, width   The part that's seen
+        /// @param offset, whole Where the whole tab starts from there, and its width: what it has stays in its place when it's covered
+        void setSpan(float left, float width, float offset, float whole) noexcept;
         bool selected() const noexcept { return m_selected; }
         bool pinned() const noexcept { return m_pinned; }
         void setAudible(bool playing, bool muted) noexcept;
@@ -59,10 +61,11 @@ namespace VY
         CZ::AKContainer m_markBox { YGFlexDirectionRow, false, this };
         SiteMark m_mark { &m_markBox };
         std::vector<std::unique_ptr<CZ::AKSolidColor>> m_shadows; // The toolbar's, at its top
-        float m_pressX { 0.f }, m_grab { 0.f };
+        float m_pressX { 0.f }, m_grab { 0.f }, m_hidden { 0.f }; // m_hidden: what's covered at its right
         Capture m_capture;
         bool m_playing { false }, m_muted { false };
         void updateSign() noexcept;
+        void placeSign() noexcept;
         bool m_selected { false }, m_pinned { false }, m_pressed { false }, m_dragging { false };
     };
 }

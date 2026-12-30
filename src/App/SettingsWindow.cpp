@@ -109,10 +109,10 @@ SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
     m_content.layout().setPadding(YGEdgeTop, 12.f);
     m_content.layout().setGap(YGGutterRow, 16.f);
 
-    for (AKFormRow *row : { &m_homepageRow, &m_historyRow, &m_cacheRow, &m_dataRow })
+    for (AKFormRow *row : { &m_homepageRow, &m_passwordsRow, &m_historyRow, &m_cacheRow, &m_dataRow })
         row->trailing.layout().setGap(YGGutterColumn, 8.f);
 
-    for (AKButton *button : { &m_useCurrent, &m_removeAll, &m_clearHistory, &m_clearCache, &m_clearData })
+    for (AKButton *button : { &m_useCurrent, &m_removeAll, &m_forgetNever, &m_clearHistory, &m_clearCache, &m_clearData })
         button->setStyle(AKButton::Style::Secondary);
 
     /* Tabs */
@@ -175,6 +175,9 @@ SettingsWindow::SettingsWindow() noexcept : MPanelWindow("Settings")
         Library::Get()->edit([on](Settings &s){ s.preventTracking = on; });
         App::ApplySettings();
     });
+    m_savePasswords.onToggled.subscribe(this, [](bool on){ Library::Get()->edit([on](Settings &s){ s.savePasswords = on; }); });
+    m_forgetNever.onClick.subscribe(this, [](const auto&){ CZTimer::OneShot(0, [](CZTimer*){ Library::Get()->forgetNeverPasswordSites(); }); });
+    Library::Get()->onNeverPasswordSitesChanged.subscribe(this, [this]{ updatePasswords(); });
     m_clearHistory.onClick.subscribe(this, [this](const auto&){
         confirm("Clear the history?", "The list of the pages you visited is deleted. The cookies and the bookmarks are kept.", "Clear History", []{ Library::Get()->clearHistory(); });
     });
@@ -270,6 +273,8 @@ void SettingsWindow::update() noexcept
     m_engine.setSelectedIndex(size_t(&App::CurrentEngine() - App::SearchEngines().data()));
     m_tracking.setOn(settings.preventTracking);
     m_ask.setOn(settings.askNotifications);
+    m_savePasswords.setOn(settings.savePasswords);
+    updatePasswords();
     updateNotifications();
 
     // The usual folder, the one chosen (if it's another one) and to choose it
@@ -281,6 +286,16 @@ void SettingsWindow::update() noexcept
     folders.emplace_back("Other…");
     m_downloads.setItems(folders, folders.size() - 2);
     m_downloads.startGroup(folders.size() - 1);
+}
+
+void SettingsWindow::updatePasswords() noexcept
+{
+    const size_t never { Library::Get()->neverPasswordSites().size() };
+    m_passwordsRow.setSubtitle(!never ? "They’re kept encrypted, in your keyring." : never == 1 ? "Except for 1 website." : "Except for " + std::to_string(never) + " websites.");
+    m_forgetNever.setVisible(never > 0);
+
+    if (mapped())
+        fit();
 }
 
 void SettingsWindow::updateNotifications() noexcept

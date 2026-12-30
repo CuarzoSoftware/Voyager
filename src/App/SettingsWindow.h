@@ -46,6 +46,7 @@ namespace VY
         void update() noexcept;
         void updateCache() noexcept;
         void updateNotifications() noexcept;
+        void updatePasswords() noexcept;
         void keepHomepage() noexcept;
         void chooseDownloads(size_t index) noexcept;
         void confirm(const std::string &question, const std::string &message, const std::string &accept, std::function<void()> then) noexcept;
@@ -77,6 +78,9 @@ namespace VY
         CZ::AKFormSection m_privacy { "", &m_panes[1] };
         CZ::AKFormRow m_trackingRow { "Prevent cross-site tracking", &m_privacy.card };
         CZ::AKSwitch m_tracking { true, &m_trackingRow.trailing };
+        CZ::AKFormRow m_passwordsRow { "Offer to save passwords", &m_privacy.card };
+        CZ::AKButton m_forgetNever { "Reset", &m_passwordsRow.trailing };
+        CZ::AKSwitch m_savePasswords { true, &m_passwordsRow.trailing };
         CZ::AKFormRow m_historyRow { "History", &m_privacy.card };
         CZ::AKButton m_clearHistory { "Clear…", &m_historyRow.trailing };
         CZ::AKFormRow m_cacheRow { "Cache", &m_privacy.card };

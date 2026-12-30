@@ -1,7 +1,10 @@
 #include <App/Library.h>
 #include <App/App.h>
 #include <CZ/Ream/RImage.h>
+#include <CZ/skia/core/SkStream.h>
+#include <CZ/skia/encode/SkPngEncoder.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <drm_fourcc.h>
@@ -102,6 +105,12 @@ static fs::path MarkFile(const fs::path &dir, std::string host) noexcept
     return dir / "marks" / ("_" + host);
 }
 
+static fs::path DrawnIconFile(const fs::path &dir, std::string host) noexcept
+{
+    std::replace(host.begin(), host.end(), '/', '_');
+    return dir / "drawn-icons" / ("_" + host + ".png");
+}
+
 Library::Library(const fs::path &dir) noexcept : m_dir(dir), m_bookmarks(Load(dir / "bookmarks"))
 {
     s_library = this;
@@ -126,12 +135,17 @@ Library::Library(const fs::path &dir) noexcept : m_dir(dir), m_bookmarks(Load(di
             else if (name == "windows-homepage") m_settings.windowsHomepage = value == "1";
             else if (name == "tabs-homepage") m_settings.tabsHomepage = value == "1";
             else if (name == "prevent-tracking") m_settings.preventTracking = value == "1";
+            else if (name == "save-passwords") m_settings.savePasswords = value == "1";
             else if (name == "ask-notifications") m_settings.askNotifications = value == "1";
         }
 
     if (std::ifstream in { dir / "notifications" }; in)
         for (auto [allowed, origin] = std::pair<bool, std::string>(); in >> allowed >> origin;)
             m_notificationSites[origin] = allowed;
+
+    if (std::ifstream in { dir / "never-passwords" }; in)
+        for (std::string origin; in >> origin;)
+            m_neverPasswordSites.emplace(origin);
 
     if (std::ifstream in { dir / "window" }; in)
         if (Window window; in >> window.size.fWidth >> window.size.fHeight >> window.maximized && !window.size.isEmpty())
@@ -199,7 +213,28 @@ void Library::edit(const std::function<void(Settings&)> &change) noexcept
         << "windows-homepage " << m_settings.windowsHomepage << '\n'
         << "tabs-homepage " << m_settings.tabsHomepage << '\n'
         << "prevent-tracking " << m_settings.preventTracking << '\n'
+        << "save-passwords " << m_settings.savePasswords << '\n'
         << "ask-notifications " << m_settings.askNotifications << '\n';
+}
+
+void Library::setNeverSavesPasswords(const std::string &origin) noexcept
+{
+    m_neverPasswordSites.emplace(origin);
+    std::ofstream out { m_dir / "never-passwords" };
+
+    for (const std::string &site : m_neverPasswordSites)
+        out << site << '\n';
+
+    out.close();
+    onNeverPasswordSitesChanged.notify();
+}
+
+void Library::forgetNeverPasswordSites() noexcept
+{
+    m_neverPasswordSites.clear();
+    std::error_code error;
+    fs::remove(m_dir / "never-passwords", error);
+    onNeverPasswordSitesChanged.notify();
 }
 
 void Library::setNotificationSite(const std::string &origin, bool allowed) noexcept
@@ -367,6 +402,22 @@ void Library::clearHistory() noexcept
 {
     m_history.clear();
     changed(false);
+
+    // They tell which sites were visited. The pinned ones still need theirs
+    std::unordered_set<std::string> kept;
+
+    for (const Pin &pin : m_pins)
+        kept.insert(DrawnIconFile(m_dir, App::HostOf(pin.uri)).filename());
+
+    std::error_code error;
+    std::vector<fs::path> gone;
+
+    for (fs::directory_iterator it { m_dir / "drawn-icons", error }, end; !error && it != end; it.increment(error))
+        if (!kept.contains(it->path().filename()))
+            gone.emplace_back(it->path());
+
+    for (const fs::path &file : gone)
+        fs::remove(file, error);
 }
 
 /* ----------------------------------------- Bookmarks ----------------------------------------- */
@@ -558,6 +609,42 @@ void Library::setIcon(const std::string &uri, std::shared_ptr<RImage> icon) noex
     onIconsChanged.notify();
 }
 
+bool Library::needsDrawnIcon(const std::string &uri) const noexcept
+{
+    const std::string host { App::HostOf(uri) };
+
+    if (host.empty() || !IsKept(uri))
+        return false;
+
+    std::error_code error;
+    const auto written { fs::last_write_time(DrawnIconFile(m_dir, host), error) };
+    return error || fs::file_time_type::clock::now() - written > std::chrono::days(7);
+}
+
+void Library::setDrawnIcon(const std::string &uri, const SkPixmap &pixels) noexcept
+{
+    const std::string host { App::HostOf(uri) };
+
+    if (host.empty())
+        return;
+
+    const fs::path file { DrawnIconFile(m_dir, host) };
+    std::error_code error;
+    fs::create_directories(file.parent_path(), error);
+
+    if (SkFILEWStream out { file.c_str() }; !out.isValid() || !SkPngEncoder::Encode(&out, pixels, {}))
+    {
+        fs::remove(file, error);
+        return;
+    }
+
+    // The one shown may be an older one, or WebKit's from another page of the site
+    if (!m_icons[host] || m_drawnIcons.contains(host))
+        setIcon(uri, RImage::LoadFile(file, { DRM_FORMAT_ARGB8888, { DRM_FORMAT_MOD_LINEAR } }));
+
+    m_drawnIcons.insert(host);
+}
+
 std::shared_ptr<RImage> Library::icon(const std::string &uri) noexcept
 {
     const auto it { m_icons.find(App::HostOf(uri)) };
@@ -577,6 +664,18 @@ std::shared_ptr<RImage> Library::icon(const std::string &uri) noexcept
 
         if (icons && s_library)
             s_library->setIcon(*uri, AKWebView::ImageFrom(icons));
+
+        // One that WebKit doesn't keep
+        if (const std::string host { App::HostOf(*uri) }; s_library && !s_library->m_icons[host])
+        {
+            const fs::path file { DrawnIconFile(s_library->m_dir, host) };
+
+            if (std::error_code error; fs::exists(file, error))
+            {
+                s_library->m_drawnIcons.insert(host);
+                s_library->setIcon(*uri, RImage::LoadFile(file, { DRM_FORMAT_ARGB8888, { DRM_FORMAT_MOD_LINEAR } }));
+            }
+        }
 
         if (icons)
             webkit_image_list_unref(icons);

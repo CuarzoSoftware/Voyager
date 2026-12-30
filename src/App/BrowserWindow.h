@@ -4,6 +4,8 @@
 #include <App/App.h>
 #include <App/DownloadsPopover.h>
 #include <App/HistoryButton.h>
+#include <App/LoginPanel.h>
+#include <App/LoginSaver.h>
 #include <App/PageDrag.h>
 #include <App/SidebarButton.h>
 #include <App/SideList.h>
@@ -103,6 +105,7 @@ private:
     void setPageFullscreen(bool fullscreen) noexcept;
     void setFinding(bool finding) noexcept;
     void find(const std::string &text) noexcept;
+    std::vector<CZ::AKWebMenuItem> pageMenuItems(const CZ::AKWebView &view, const CZ::AKWebMenu &menu) noexcept;
     void showPageMenu(CZ::AKWebView &view, const CZ::AKWebMenu &menu) noexcept;
     void showHistory(HistoryButton &button, const CZ::CZPointerButtonEvent &e, bool back) noexcept;
     void showShareMenu(const CZ::CZPointerButtonEvent &e) noexcept;
@@ -163,6 +166,8 @@ private:
 
     CZ::AKSolidColor m_line { CZ::CZAdaptiveColor(0), &m_bars };
     Suggestions m_suggestions { &m_main };
+    LoginPanel m_logins { &m_main };
+    LoginSaver m_loginSaver { *this };
     CZ::AKEdgeShadow m_sidebarShadow { CZ::CZEdgeLeft, &m_main };
 
     std::vector<Tab> m_tabs;

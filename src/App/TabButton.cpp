@@ -77,8 +77,18 @@ void TabButton::setPage(const std::string &uri, const std::string &title) noexce
     MHelpTag::Set(this, m_pinned ? title : std::string());
 }
 
-void TabButton::setSpan(float left, float width) noexcept
+void TabButton::setSpan(float left, float width, float offset, float whole) noexcept
 {
+    m_hidden = offset + whole - width;
+    close.layout().setPosition(YGEdgeLeft, offset);
+
+    for (AKContainer *box : { &m_box, &m_markBox })
+    {
+        box->layout().setPosition(YGEdgeLeft, offset);
+        box->layout().setPosition(YGEdgeRight, -m_hidden);
+    }
+
+    placeSign();
     layout().setPosition(YGEdgeLeft, left);
     layout().setWidth(width);
     setVisible(width >= 1.f);
@@ -93,8 +103,18 @@ void TabButton::setPinned(bool pinned) noexcept
     m_box.setVisible(!pinned);
     m_markBox.setVisible(pinned);
     close.setVisible(!pinned);
-    m_audio.layout().setPosition(YGEdgeRight, pinned ? 0.f : 8.f);
+
+    placeSign();
     updateState();
+}
+
+void TabButton::placeSign() noexcept
+{
+    // In the bottom right corner of the pinned ones, out of the mark's way as far as it can
+    static constexpr float SignSize { 10.f }, SignMargin { 3.f };
+    m_audio.setSize(m_pinned ? SignSize : 14);
+    m_audio.layout().setPosition(YGEdgeRight, (m_pinned ? SignMargin : 8.f) - m_hidden);
+    m_audio.layout().setPosition(YGEdgeTop, m_pinned ? Height - SignSize - SignMargin : 7.f);
 }
 
 void TabButton::setAudible(bool playing, bool muted) noexcept
@@ -126,8 +146,6 @@ void TabButton::updateState() noexcept
     m_title.setTextColor(m_selected ? AKTheme::Label : CZAdaptiveColor(0x99000000, 0x99FFFFFF));
     m_icon.setOpacity(m_selected ? 1.f : 0.75f);
     m_mark.setSelected(m_selected);
-    // Next to the speaker, if it's there
-    m_markBox.layout().setPadding(YGEdgeRight, m_audio.visible() ? 14.f : 0.f);
 
     for (const auto &line : m_shadows)
         line->setVisible(!m_selected);

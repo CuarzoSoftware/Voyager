@@ -5,13 +5,15 @@
 #include <CZ/AK/Nodes/AKContainer.h>
 #include <CZ/AK/Nodes/AKSolidColor.h>
 #include <CZ/Core/CZLinearAnimation.h>
+#include <CZ/Core/CZSpringAnimation.h>
 #include <memory>
 #include <vector>
 
 namespace VY
 {
     /// Where the tabs go: the pinned ones first, all of the same width, and the others share the rest. They move and stretch
-    /// to their places, except the one being dragged, which follows the pointer.
+    /// to their places, except the one being dragged: it follows the pointer over the others, and bounces when it changes its
+    /// size or is dropped. The ones it covers don't change.
     class TabBar final : public CZ::AKContainer
     {
     public:
@@ -29,7 +31,7 @@ namespace VY
         void drag(TabButton *tab, float x, float grab) noexcept;
         void drop() noexcept;
 
-        bool dragging() const noexcept { return m_dragged; }
+        bool dragging() const noexcept { return m_held; }
 
         size_t pinnedCount() const noexcept;
         float width() const noexcept { return m_width; }
@@ -46,6 +48,10 @@ namespace VY
         Span target(size_t index) const noexcept;
         void retarget(bool animated) noexcept;
         void place() noexcept;
+        Place *lifted() noexcept;
+        Span aim(const Place &place) const noexcept;
+        void bounce(const Place &place) noexcept;
+        void restart() noexcept;
         void separate(const std::vector<Part> &parts) noexcept;
 
         std::vector<Place> m_places;
@@ -61,7 +67,11 @@ namespace VY
         std::vector<std::unique_ptr<CZ::AKSolidColor>> m_shadows; // The selected tab's over the ones at its sides, from the outside in on the left
         std::vector<std::unique_ptr<CZ::AKSolidColor>> m_lines;   // Between two that aren't selected
         CZ::CZLinearAnimation m_animation;
-        TabButton *m_dragged { nullptr };
+
+        CZ::CZSpringAnimation m_spring { 0., 1., 0., 40000., 0.6 }; // Of the lifted one
+        TabButton *m_lifted { nullptr }; // Over the others: dragged, or on its way to its place
+        bool m_held { false };           // Dragged
+        Span m_aim, m_off;               // Where the lifted one goes, and how far from there it was when its spring started
         float m_width { 0.f }, m_dragX { 0.f }, m_grab { 0.f };
     };
 }

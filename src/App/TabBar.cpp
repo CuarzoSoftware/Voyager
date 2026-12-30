@@ -38,9 +38,20 @@ TabBar::TabBar(AKNode *parent) noexcept : AKContainer(YGFlexDirectionRow, true, 
 
         for (Place &place : m_places)
         {
+            if (place.tab == m_lifted)
+                continue;
+
             place.now.left = std::lerp(place.from.left, place.to.left, t);
             place.now.right = std::lerp(place.from.right, place.to.right, t);
         }
+
+        place();
+    });
+
+    m_spring.onUpdate.subscribe(this, [this](CZAnimation*){ place(); });
+    m_spring.onFinish.subscribe(this, [this](CZAnimation*){
+        if (!m_held)
+            m_lifted = nullptr;
 
         place();
     });
@@ -108,8 +119,11 @@ void TabBar::arrange(std::vector<TabButton*> buttons, float width) noexcept
 
     m_places = std::move(places);
 
-    if (std::find(buttons.begin(), buttons.end(), m_dragged) == buttons.end())
-        m_dragged = nullptr;
+    if (std::find(buttons.begin(), buttons.end(), m_lifted) == buttons.end())
+    {
+        m_lifted = nullptr;
+        m_held = false;
+    }
 
     retarget(!resized && !first);
 }
@@ -118,8 +132,11 @@ void TabBar::forget(TabButton *tab) noexcept
 {
     std::erase_if(m_places, [tab](const Place &place){ return place.tab == tab; });
 
-    if (m_dragged == tab)
-        m_dragged = nullptr;
+    if (m_lifted == tab)
+    {
+        m_lifted = nullptr;
+        m_held = false;
+    }
 }
 
 void TabBar::retarget(bool animated) noexcept
@@ -136,38 +153,23 @@ void TabBar::retarget(bool animated) noexcept
     if (!animated)
     {
         m_animation.pause();
+        m_spring.pause();
+
+        if (!m_held)
+            m_lifted = nullptr;
 
         for (Place &place : m_places)
             place.from = place.now = place.to;
     }
     else if (changed)
-    {
-        for (Place &place : m_places)
-            place.from = place.now;
-
-        if (m_animation.isRunning())
-            m_animation.reset();
-        else
-            m_animation.start();
-    }
+        restart();
 
     place();
 }
 
-void TabBar::drag(TabButton *tab, float x, float grab) noexcept
+/// The ones that aren't lifted, from where they are.
+void TabBar::restart() noexcept
 {
-    m_dragged = tab;
-    m_dragX = x;
-    m_grab = grab;
-    place();
-}
-
-void TabBar::drop() noexcept
-{
-    if (!std::exchange(m_dragged, nullptr))
-        return;
-
-    // From where it was left
     for (Place &place : m_places)
         place.from = place.now;
 
@@ -177,29 +179,101 @@ void TabBar::drop() noexcept
         m_animation.start();
 }
 
+TabBar::Place *TabBar::lifted() noexcept
+{
+    const auto it { std::find_if(m_places.begin(), m_places.end(), [this](const Place &place){ return m_lifted && place.tab == m_lifted; }) };
+    return it == m_places.end() ? nullptr : &*it;
+}
+
+/// Where the lifted one goes: the pointer takes it anywhere between the others like it, and a bit further.
+TabBar::Span TabBar::aim(const Place &place) const noexcept
+{
+    static constexpr float Stretch { 14.f };
+
+    if (!m_held)
+        return place.to;
+
+    const bool pinned { place.tab->pinned() };
+    const float pins { float(pinnedCount()) * TabButton::PinnedWidth }, width { pinned ? TabButton::PinnedWidth : wideWidth() };
+    const float start { pinned ? 0.f : pins }, end { std::max(start, (pinned ? pins : m_width) - width) };
+    const float left { m_dragX - m_grab * width }, held { std::clamp(left, start, end) }, past { std::abs(left - held) };
+    const float at { held + std::copysign(Stretch * past / (past + 2.f * Stretch), left - held) };
+    return { at, at + width };
+}
+
+/// The lifted one goes from where it is to its new aim.
+void TabBar::bounce(const Place &place) noexcept
+{
+    m_aim = aim(place);
+    m_off = { place.now.left - m_aim.left, place.now.right - m_aim.right };
+    m_spring.setVelocity(0.);
+
+    if (m_spring.isRunning())
+        m_spring.reset();
+    else
+        m_spring.start();
+}
+
+void TabBar::drag(TabButton *tab, float x, float grab) noexcept
+{
+    const bool taken { !m_held || m_lifted != tab };
+
+    // The previous one goes on like the others
+    if (m_lifted && m_lifted != tab)
+        restart();
+
+    m_lifted = tab;
+    m_held = true;
+    m_dragX = x;
+    m_grab = grab;
+
+    if (const Place *it { taken ? lifted() : nullptr })
+        bounce(*it);
+
+    place();
+}
+
+void TabBar::drop() noexcept
+{
+    if (!std::exchange(m_held, false))
+        return;
+
+    if (const Place *it { lifted() })
+        bounce(*it);
+}
+
 void TabBar::place() noexcept
 {
     Span over;
 
-    // The pointer takes it anywhere between the others like it
-    if (const auto it { std::find_if(m_places.begin(), m_places.end(), [this](const Place &place){ return place.tab == m_dragged; }) }; it != m_places.end())
+    if (Place *it { lifted() })
     {
-        const size_t pinned { pinnedCount() };
-        const float width { it->now.right - it->now.left };
-        const float start { m_dragged->pinned() ? 0.f : float(pinned) * TabButton::PinnedWidth };
-        const float end { m_dragged->pinned() ? float(pinned) * TabButton::PinnedWidth : m_width };
-        const float left { std::clamp(m_dragX - m_grab * width, start, std::max(start, end - width)) };
-        it->now = over = { left, left + width };
+        const Span to { aim(*it) };
+
+        // It was pinned or unpinned, or its place is another one now. Otherwise only the pointer moved, and it goes with it
+        if (std::abs((to.right - to.left) - (m_aim.right - m_aim.left)) > 0.01f || (!m_held && std::abs(to.left - m_aim.left) > 0.01f))
+            bounce(*it);
+
+        m_aim = to;
+        const float left { m_spring.isRunning() ? 1.f - float(m_spring.value()) : 0.f };
+        it->now = { to.left + m_off.left * left, to.right + m_off.right * left };
+
+        // Not too narrow when it bounces
+        const float lacking { std::max((to.right - to.left) * 0.85f - (it->now.right - it->now.left), 0.f) };
+        it->now.left -= lacking * m_grab;
+        it->now.right += lacking * (1.f - m_grab);
+        over = { std::round(it->now.left), std::round(it->now.right) };
     }
 
     std::vector<Part> shown;
 
     for (Place &place : m_places)
     {
-        Span span { place.now };
+        const Span whole { std::round(place.now.left), std::round(place.now.right) };
+        Span span { whole };
 
         // It covers the others: they're only seen at the side where there's more of them
-        if (place.tab != m_dragged && m_dragged && span.left < over.right && span.right > over.left)
+        if (m_lifted && place.tab != m_lifted && span.left < over.right && span.right > over.left)
         {
             if (over.left - span.left > span.right - over.right)
                 span.right = std::max(over.left, span.left);
@@ -207,9 +281,8 @@ void TabBar::place() noexcept
                 span.left = std::min(over.right, span.right);
         }
 
-        span = { std::round(span.left), std::round(span.right) };
-        place.tab->setSpan(span.left, span.right - span.left);
-        
+        place.tab->setSpan(span.left, span.right - span.left, whole.left - span.left, whole.right - whole.left);
+
         if (span.right - span.left >= 1.f)
             shown.emplace_back(Part { span, place.tab->selected() });
     }

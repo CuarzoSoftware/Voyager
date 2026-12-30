@@ -5,6 +5,7 @@
 #include <CZ/Core/CZObject.h>
 #include <CZ/Core/CZSignal.h>
 #include <CZ/Core/CZTimer.h>
+#include <CZ/skia/core/SkPixmap.h>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -99,6 +100,7 @@ public:
         std::string downloads;                            ///< The folder, empty: the user's one. See App::DownloadsFolder()
         bool windowsHomepage { true }, tabsHomepage { false }; ///< What new ones open: the homepage or the start page
         bool preventTracking { true };
+        bool savePasswords { true };                      ///< Offer to save the ones typed
     };
 
     const Settings &settings() const noexcept { return m_settings; }
@@ -112,6 +114,14 @@ public:
     void forgetNotificationSites() noexcept;
     std::filesystem::path notificationIcon(const std::string &origin) const noexcept; ///< The file of the logo shown in its notifications (it may not exist)
     CZ::CZSignal<> onNotificationSitesChanged;
+
+    /* Sites whose passwords the user never wants to save ("https://example.org") */
+
+    const std::unordered_set<std::string> &neverPasswordSites() const noexcept { return m_neverPasswordSites; }
+    bool neverSavesPasswords(const std::string &origin) const noexcept { return m_neverPasswordSites.contains(origin); }
+    void setNeverSavesPasswords(const std::string &origin) noexcept;
+    void forgetNeverPasswordSites() noexcept; ///< It offers it again
+    CZ::CZSignal<> onNeverPasswordSitesChanged;
 
     /* The window: new ones are like the last one resized */
 
@@ -131,6 +141,13 @@ public:
     std::shared_ptr<CZ::RImage> icon(const std::string &uri) noexcept;
     void setIcon(const std::string &uri, std::shared_ptr<CZ::RImage> icon) noexcept;
 
+    /* The ones WebKit doesn't keep, see DrawnIcon. In "drawn-icons", a file for each site */
+
+    static constexpr int DrawnIconSize { 64 };
+
+    bool needsDrawnIcon(const std::string &uri) const noexcept; ///< There isn't a recent one
+    void setDrawnIcon(const std::string &uri, const SkPixmap &pixels) noexcept; ///< Not used if WebKit has one of the site
+
     CZ::CZSignal<> onBookmarksChanged, onHistoryChanged, onIconsChanged, onPinsChanged;
 
 private:
@@ -145,9 +162,11 @@ private:
     CZ::UInt64 m_lastPin { 0 };
     std::unordered_map<std::string, Site> m_history; // By address
     std::unordered_map<std::string, std::shared_ptr<CZ::RImage>> m_icons; // By site
+    std::unordered_set<std::string> m_drawnIcons;                         // Sites whose icon is a drawn one
     std::unordered_set<std::string> m_asked;                              // Addresses
     CZ::CZTimer m_saveTimer;
     Settings m_settings;
+    std::unordered_set<std::string> m_neverPasswordSites;
     Window m_window;
     void saveNotificationSites() noexcept;
     std::map<std::string, bool> m_notificationSites;

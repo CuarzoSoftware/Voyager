@@ -29,6 +29,7 @@
 * Downloads
 * Notifications of the sites, also while it's closed (see below)
 * Video calls, with the camera, the microphone and the screen
+* Saves passwords in the system's keyring, and fills them in only when you choose an account and only in the site they belong to
 
 ### Push notifications
 

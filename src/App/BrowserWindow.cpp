@@ -1,4 +1,5 @@
 #include <App/BrowserWindow.h>
+#include <App/DrawnIcon.h>
 #include <App/Capture.h>
 #include <App/Library.h>
 #include <App/Notifications.h>
@@ -450,6 +451,7 @@ void BrowserWindow::select(AKWebView *view) noexcept
     }
 
     m_current = view;
+    m_logins.close();
     m_overview.setVisible(false);
     m_address.finishEditing();
 
@@ -898,6 +900,7 @@ void BrowserWindow::setOverviewShown(bool shown) noexcept
             items.emplace_back(TabOverview::Item { tab.view.get(), tab.uri(), tabTitle(tab), tab.picture, tab.view.get() == m_current });
 
         setFinding(false);
+        m_logins.close();
         m_address.finishEditing();
         setKeyboardFocus(true); // Not the page: Escape leaves the overview
         m_overview.setItems(items);
@@ -958,7 +961,10 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
         if (view == m_current)
             setPageFullscreen(fullscreen);
     });
-    view.onCloseRequest.subscribe(this, [this, view = &view]{ later([this, view]{ closeTab(view); }); });
+    view.onCloseRequest.subscribe(this, [this, view = &view]{
+        m_loginSaver.pageClosed(view->webView(), true);
+        later([this, view]{ closeTab(view); });
+    });
     view.createView = [this](AKWebView &related){ return &newTab({}, false, &related); };
 
     view.startDrag = [this, view = &view](const AKWebDrag &drag){ return m_drag.start(*view, drag); };
@@ -966,6 +972,9 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
 
     // The window's shortcuts: it runs them when it gets the key, after the page
     view.keyFilter = [this](const CZKeyboardKeyEvent &e){
+        if (m_logins.key(e))
+            return true;
+
         const std::string id { m_commands.match(e) };
         return !id.empty() && !IsEditing(id);
     };
@@ -980,6 +989,17 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
 
     App::Configure(webkit_web_view_get_settings(web));
 
+    // From the extension, see PasswordMessages.h
+    g_signal_connect(web, "user-message-received", Callback(+[](WebKitWebView *web, WebKitUserMessage *message, BrowserWindow *self) -> gboolean {
+        if (self->m_loginSaver.messageReceived(web, message))
+            return TRUE;
+
+        if (self->m_current && self->m_current->webView() == web && !self->m_overview.visible())
+            return self->m_logins.messageReceived(*self->m_current, message, self->m_inset);
+
+        return FALSE;
+    }), this);
+
     // See disconnectView()
     g_signal_connect(web, "load-changed", Callback(+[](WebKitWebView *web, WebKitLoadEvent event, BrowserWindow *self){
         const char *uri { webkit_web_view_get_uri(web) }, *title { webkit_web_view_get_title(web) };
@@ -993,11 +1013,19 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
                     tab.shown = uri;
             }
 
+        self->m_loginSaver.loadChanged(web, event);
+
+        if (event == WEBKIT_LOAD_COMMITTED)
+            self->m_logins.pageChanged(web);
+
         if (event == WEBKIT_LOAD_COMMITTED && uri)
             Library::Get()->visited(uri, title ? title : "");
 
         if (event == WEBKIT_LOAD_FINISHED && Notifications::MayShow(uri))
             Notifications::KeepIcon(web);
+
+        if (event == WEBKIT_LOAD_FINISHED)
+            DrawnIcon::Find(web);
 
         if (event == WEBKIT_LOAD_FINISHED)
             for (const Tab &tab : self->m_tabs)
@@ -1118,6 +1146,9 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
 
 void BrowserWindow::disconnectView(AKWebView &view) noexcept
 {
+    m_logins.pageChanged(view.webView());
+    m_loginSaver.pageClosed(view.webView(), false);
+
     // Something else may still hold WebKit's view
     if (view.webView())
         g_signal_handlers_disconnect_by_data(view.webView(), this);
@@ -1299,15 +1330,87 @@ static void Fill(MMenu &menu, const std::vector<AKWebMenuItem> &items, const std
     }
 }
 
+std::vector<AKWebMenuItem> BrowserWindow::pageMenuItems(const AKWebView &view, const AKWebMenu &menu) noexcept
+{
+    std::vector<AKWebMenuItem> items;
+
+    // Others (e.g. blob:) can only be opened by the page
+    const auto canOpen { [&view](const std::string &uri, bool image){
+        return uri.starts_with("http://") || uri.starts_with("https://") || (image && uri.starts_with("data:image/")) ||
+               (uri.starts_with("file:") && view.uri().starts_with("file:"));
+    } };
+
+    // WebKit only has "in New Window", and what a page opens goes to a tab
+    const auto addOpen { [&](const AKWebMenuItem &item, const std::string &what, const std::string &uri, bool image){
+        AKWebMenuItem tab { item };
+        tab.text = "Open " + what + " in New Tab";
+
+        if (!canOpen(uri, image))
+            return void(items.emplace_back(std::move(tab)));
+
+        tab.run = [this, uri]{ later([this, uri]{ newTab(uri, true); }); };
+        items.emplace_back(std::move(tab));
+
+        AKWebMenuItem window { item };
+        window.text = "Open " + what + " in New Window";
+        window.run = [uri]{ App::NewWindow(uri); };
+        items.emplace_back(std::move(window));
+    } };
+
+    std::size_t imageEnd { 0 };
+
+    for (const AKWebMenuItem &item : menu.items)
+    {
+        switch (item.action)
+        {
+        case WEBKIT_CONTEXT_MENU_ACTION_OPEN_LINK_IN_NEW_WINDOW:
+            addOpen(item, "Link", menu.linkURI, false);
+            break;
+        case WEBKIT_CONTEXT_MENU_ACTION_OPEN_IMAGE_IN_NEW_WINDOW:
+            addOpen(item, "Image", menu.imageURI, true);
+            imageEnd = items.size();
+            break;
+        case WEBKIT_CONTEXT_MENU_ACTION_OPEN_FRAME_IN_NEW_WINDOW:
+            addOpen(item, "Frame", {}, false);
+            break;
+        case WEBKIT_CONTEXT_MENU_ACTION_OPEN_VIDEO_IN_NEW_WINDOW:
+            addOpen(item, "Video", {}, false);
+            break;
+        case WEBKIT_CONTEXT_MENU_ACTION_OPEN_AUDIO_IN_NEW_WINDOW:
+            addOpen(item, "Audio", {}, false);
+            break;
+        case WEBKIT_CONTEXT_MENU_ACTION_DOWNLOAD_IMAGE_TO_DISK:
+        case WEBKIT_CONTEXT_MENU_ACTION_COPY_IMAGE_TO_CLIPBOARD:
+            items.emplace_back(item);
+            imageEnd = items.size();
+            break;
+        default:
+            items.emplace_back(item);
+        }
+    }
+
+    // WebKit only has it in GTK
+    if (imageEnd && !menu.imageURI.empty())
+    {
+        AKWebMenuItem copy;
+        copy.text = "Copy Image Address";
+        copy.run = [uri = menu.imageURI]{ App::CopyText(uri); };
+        items.insert(items.begin() + std::ptrdiff_t(imageEnd), std::move(copy));
+    }
+
+    return items;
+}
+
 void BrowserWindow::showPageMenu(AKWebView &view, const AKWebMenu &menu) noexcept
 {
     const SkIRect page { view.worldRect() };
+    const std::vector<AKWebMenuItem> items { pageMenuItems(view, menu) };
 
     // After the press that asked for it is handled
-    later([this, menu, page]{
+    later([this, menu, items, page]{
         m_menu = std::make_unique<MMenu>();
         const auto chosen { std::make_shared<bool>(false) };
-        Fill(*m_menu, menu.items, chosen);
+        Fill(*m_menu, items, chosen);
 
         m_menu->onMappedChanged.subscribe(this, [this, chosen, closed = menu.closed]{
             if (m_menu && !m_menu->mapped() && closed)

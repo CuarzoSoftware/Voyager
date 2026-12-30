@@ -133,6 +133,23 @@ static void DownloadStarted(WebKitNetworkSession*, WebKitDownload *download, gpo
     DownloadsChanged();
 }
 
+/// WebKit loads it in the process of each page: before there's any.
+static void LoadExtension() noexcept
+{
+    std::error_code error;
+    fs::path dir { fs::read_symlink("/proc/self/exe", error).parent_path() / "src/Extension" }; // Not installed
+
+    if (!fs::exists(dir / "cz-voyager-extension.so", error))
+        dir = EXTENSIONS_PATH;
+
+    if (!fs::exists(dir / "cz-voyager-extension.so", error))
+        return g_warning("Voyager's extension isn't installed: logins can't be filled");
+
+    WebKitWebContext *context { webkit_web_context_get_default() };
+    webkit_web_context_add_path_to_sandbox(context, dir.c_str(), TRUE);
+    webkit_web_context_set_web_process_extensions_directory(context, dir.c_str());
+}
+
 void App::Init() noexcept
 {
     const fs::path data { fs::path(g_get_user_data_dir()) / "cz-voyager" }, cache { fs::path(g_get_user_cache_dir()) / "cz-voyager" };
@@ -153,6 +170,8 @@ void App::Init() noexcept
     // Until a window is shown in one, so the first page also sees a real one
     if (!MApp::Get()->screens().empty())
         SetScreen(*MApp::Get()->screens().front());
+
+    LoadExtension();
 
     // Service workers have the settings of the first page made, when it's made. They also run without any
     if (WPEDisplay *display { AKWebPlatform::Display() })

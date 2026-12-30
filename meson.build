@@ -29,9 +29,13 @@ webkit_dep     = dependency('wpe-webkit-2.0', version : '>= 2.54', include_type 
 webkit_libdir  = webkit_dep.get_variable(pkgconfig : 'libdir', internal : 'libdir')
 webkit_rpath   = webkit_libdir.startswith('/usr/lib') and not webkit_libdir.contains('cz-webkit') ? '' : webkit_libdir
 
+# What Voyager runs in the process of each page
+extensions_dir = get_option('prefix') / get_option('libdir') / 'cz-voyager'
+subdir('src/Extension')
+
 executable(
     'cz-voyager',
-    cpp_args : ['-DAPP_VERSION="' + meson.project_version() + '"'],
+    cpp_args : ['-DAPP_VERSION="' + meson.project_version() + '"', '-DEXTENSIONS_PATH="' + extensions_dir + '"'],
     sources : run_command('find', './src/App', '-type', 'f', '-name', '*.cpp', check : true).stdout().strip().split('\n'),
     include_directories : ['./src'],
     dependencies : [cz_core_dep, cz_skia_dep, cz_ream_dep, cz_kay_dep, cz_webview_dep, cz_marco_dep, cz_services_dep, cz_heaven_dep, webkit_dep],
