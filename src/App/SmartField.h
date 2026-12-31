@@ -20,7 +20,8 @@ namespace VY
         SmartField(CZ::AKNode *parent) noexcept;
 
         /// The page shown, empty: none.
-        void setPage(const std::string &uri) noexcept;
+        /// @param failed It couldn't be loaded: nothing is said about how safe it is.
+        void setPage(const std::string &uri, bool failed = false) noexcept;
 
         /// From 0 to 1, negative: it isn't loading.
         void setProgress(double progress) noexcept;
@@ -49,6 +50,7 @@ namespace VY
         CZ::AKIconButton m_captureButton { "videocam", 20, this };
         CZ::AKSolidColor m_progress { CZ::CZAdaptiveColor(0), this };
         std::string m_uri;
+        bool m_failed { false };
         bool m_editing { false }, m_loading { false }, m_capturing { false };
     };
 }

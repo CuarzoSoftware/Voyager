@@ -68,6 +68,8 @@ private:
         std::string shown {};                    ///< The last page it showed
         bool crashed { false };                  ///< It stopped working and isn't being loaded again
         std::optional<CZ::UInt64> crashTime {};  ///< The last time, in us
+        bool failing { false };                  ///< Its page couldn't be loaded: the next one is the ErrorPage
+        bool failed { false };                   ///< It's showing the ErrorPage
 
         /// The page's, or the one it'll have.
         std::string uri() const noexcept { return !waiting.empty() ? waiting : crashed ? shown : view->uri(); }
@@ -86,6 +88,7 @@ private:
     void addCommands() noexcept;
     void connectView(CZ::AKWebView &view) noexcept;
     void disconnectView(CZ::AKWebView &view) noexcept;
+    void pageFailed(const WebKitWebView *web) noexcept;
     void select(CZ::AKWebView *view) noexcept;
     void closeTab(CZ::AKWebView *view) noexcept;
     static std::string tabTitle(const Tab &tab) noexcept;

@@ -1,5 +1,6 @@
 #include <App/BrowserWindow.h>
 #include <App/DrawnIcon.h>
+#include <App/ErrorPage.h>
 #include <App/Capture.h>
 #include <App/Library.h>
 #include <App/Notifications.h>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 using namespace CZ;
 using AKWebPlatform::Callback;
@@ -940,7 +942,9 @@ static std::string BaseOf(const std::string &host) noexcept
 void BrowserWindow::connectView(AKWebView &view) noexcept
 {
     view.onTitleChanged.subscribe(this, [this, view = &view]{
-        Library::Get()->setTitle(view->uri(), view->title());
+        if (const auto tab { tabOf(view) }; tab == m_tabs.end() || !tab->failed)
+            Library::Get()->setTitle(view->uri(), view->title());
+
         update();
     });
     view.onIconChanged.subscribe(this, [view = &view]{
@@ -1004,22 +1008,36 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
     g_signal_connect(web, "load-changed", Callback(+[](WebKitWebView *web, WebKitLoadEvent event, BrowserWindow *self){
         const char *uri { webkit_web_view_get_uri(web) }, *title { webkit_web_view_get_title(web) };
 
+        bool failed { false }; // It isn't the site's page
+
         for (Tab &tab : self->m_tabs)
             if (tab.view->webView() == web)
             {
                 tab.crashed = false;
 
+                if (event == WEBKIT_LOAD_COMMITTED)
+                    tab.failed = std::exchange(tab.failing, false);
+
                 if (event == WEBKIT_LOAD_COMMITTED && uri)
                     tab.shown = uri;
+
+                failed = tab.failing || tab.failed;
             }
+
+        // The address may be the same as before
+        if (event == WEBKIT_LOAD_COMMITTED)
+            self->updateAddress();
 
         self->m_loginSaver.loadChanged(web, event);
 
         if (event == WEBKIT_LOAD_COMMITTED)
             self->m_logins.pageChanged(web);
 
-        if (event == WEBKIT_LOAD_COMMITTED && uri)
+        if (event == WEBKIT_LOAD_COMMITTED && uri && !failed)
             Library::Get()->visited(uri, title ? title : "");
+
+        if (failed)
+            return;
 
         if (event == WEBKIT_LOAD_FINISHED && Notifications::MayShow(uri))
             Notifications::KeepIcon(web);
@@ -1031,6 +1049,18 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
             for (const Tab &tab : self->m_tabs)
                 if (tab.pin && tab.view->webView() == web)
                     self->findMark(tab.view.get());
+    }), this);
+    g_signal_connect(web, "load-failed", Callback(+[](WebKitWebView *web, WebKitLoadEvent, const char *uri, GError *error, BrowserWindow *self) -> gboolean {
+        if (!ErrorPage::Show(web, uri ? uri : "", error))
+            return FALSE;
+
+        self->pageFailed(web);
+        return TRUE;
+    }), this);
+    g_signal_connect(web, "load-failed-with-tls-errors", Callback(+[](WebKitWebView *web, const char *uri, GTlsCertificate*, GTlsCertificateFlags errors, BrowserWindow *self) -> gboolean {
+        ErrorPage::ShowCertificate(web, uri ? uri : "", errors);
+        self->pageFailed(web);
+        return TRUE;
     }), this);
     g_signal_connect(web, "notify::is-playing-audio", Callback(+[](GObject*, GParamSpec*, BrowserWindow *self){ self->update(); }), this);
     g_signal_connect(web, "notify::is-muted", Callback(+[](GObject*, GParamSpec*, BrowserWindow *self){ self->update(); }), this);
@@ -1081,6 +1111,21 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
 
         const bool clicked { link && (button != 0 || webkit_navigation_action_is_user_gesture(action)) };
         const std::string to { webkit_uri_request_get_uri(webkit_navigation_action_get_request(action)) };
+
+        // Other pages can't use it
+        if (to == ErrorPage::Retry)
+        {
+            webkit_policy_decision_ignore(decision);
+
+            for (const Tab &tab : self->m_tabs)
+                if (tab.failed && tab.view->webView() == web)
+                    self->later([self, view = tab.view.get()]{
+                        if (self->tabOf(view) != self->m_tabs.end())
+                            webkit_web_view_reload(view->webView());
+                    });
+
+            return TRUE;
+        }
 
         // To a page that's pinned
         if (const AKWebView *pinned { clicked ? self->pinnedAt(to) : nullptr }; pinned && pinned->webView() != web)
@@ -1142,6 +1187,13 @@ void BrowserWindow::connectView(AKWebView &view) noexcept
             self->tell(host.empty() ? "A problem repeatedly occurred with a page" : "A problem repeatedly occurred on “" + host + "”", "Reload it to try again.");
         });
     }), this);
+}
+
+void BrowserWindow::pageFailed(const WebKitWebView *web) noexcept
+{
+    for (Tab &tab : m_tabs)
+        if (tab.view->webView() == web)
+            tab.failing = true;
 }
 
 void BrowserWindow::disconnectView(AKWebView &view) noexcept
@@ -1212,7 +1264,7 @@ void BrowserWindow::update() noexcept
 void BrowserWindow::updateAddress() noexcept
 {
     if (const auto it { tabOf(m_current) }; it != m_tabs.end())
-        m_address.setPage(it->uri());
+        m_address.setPage(it->uri(), it->failed);
 }
 
 void BrowserWindow::go(const std::string &text) noexcept

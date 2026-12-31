@@ -63,8 +63,9 @@ SmartField::SmartField(AKNode *parent) noexcept : AKRoundSolidColor(CZAdaptiveCo
     setPage({});
 }
 
-void SmartField::setPage(const std::string &uri) noexcept
+void SmartField::setPage(const std::string &uri, bool failed) noexcept
 {
+    m_failed = failed;
     m_uri = uri == "about:blank" ? "" : uri;
     const std::string search { App::SearchOf(m_uri) }, host { App::HostOf(m_uri) };
     const char *icon { "" };
@@ -75,6 +76,8 @@ void SmartField::setPage(const std::string &uri) noexcept
         icon = "search";
         text = search;
     }
+    else if (failed && !host.empty())
+        text = host;
     else if (m_uri.starts_with("https://"))
     {
         icon = "lock";
@@ -156,7 +159,7 @@ void SmartField::finishEditing() noexcept
     m_editing = false;
     input.setVisible(false);
     m_site.setVisible(true);
-    setPage(m_uri);
+    setPage(m_uri, m_failed);
     m_captureButton.setVisible(m_capturing);
     m_progress.setVisible(m_loading);
     onEditingChanged.notify(false);
