@@ -19,6 +19,7 @@
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/Utils/CZProcess.h>
 #include <CZ/Taskd/TDTask.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <sys/socket.h>
@@ -135,21 +136,15 @@ private:
 
     void save() noexcept
     {
-        const fs::path path { file() }, temporary { path.string() + ".new" };
-        std::error_code error;
-        std::ofstream out { temporary };
-        fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error); // It has the private keys
+        std::ostringstream out;
         out << m_uaid << '\n';
 
         for (const Subscription &s : m_subscriptions)
             out << s.scope << ' ' << s.channel << ' ' << s.endpoint << ' ' << s.serverKey << ' ' << Crypto::Base64(s.keys.secret) << ' '
                 << Crypto::Base64(s.keys.publicKey) << ' ' << Crypto::Base64(s.keys.auth) << ' ' << s.silent << '\n';
 
-        out.close();
-
-        if (out)
-            fs::rename(temporary, path, error);
-        else
+        // It has the private keys
+        if (!CZFileUtils::Write(file(), out.str(), { .mode = 0600 }))
             m_task.log()(CZError, "Couldn't save the subscriptions");
     }
 

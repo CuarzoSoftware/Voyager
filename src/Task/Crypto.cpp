@@ -1,4 +1,5 @@
 #include <Task/Crypto.h>
+#include <CZ/Core/Utils/CZBase64.h>
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
@@ -9,6 +10,7 @@
 #include <memory>
 #include <string_view>
 
+using namespace CZ;
 using namespace VY;
 using Crypto::Bytes;
 
@@ -102,43 +104,14 @@ static std::optional<Bytes> Open(const Bytes &key, const Bytes &nonce, const uin
 
 std::string Crypto::Base64(const Bytes &bytes) noexcept
 {
-    static constexpr const char *Alphabet { "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" };
-    std::string out;
-
-    for (size_t i = 0; i < bytes.size(); i += 3)
-    {
-        const size_t left { std::min<size_t>(3, bytes.size() - i) };
-        const unsigned group { unsigned(bytes[i]) << 16 | (left > 1 ? unsigned(bytes[i + 1]) << 8 : 0u) | (left > 2 ? unsigned(bytes[i + 2]) : 0u) };
-
-        for (size_t c = 0; c <= left; c++)
-            out += Alphabet[group >> (18 - 6 * c) & 63];
-    }
-    return out;
+    return CZBase64::Encode({ reinterpret_cast<const char*>(bytes.data()), bytes.size() }, CZBase64::Url);
 }
 
 std::optional<Bytes> Crypto::FromBase64(const std::string &text) noexcept
 {
-    Bytes out;
-    unsigned group { 0 };
-    int bits { 0 };
-
-    for (const char c : text)
-    {
-        if (c == '=')
-            break;
-
-        const int value { c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 :
-                          c == '-' || c == '+' ? 62 : c == '_' || c == '/' ? 63 : -1 };
-
-        if (value < 0)
-            return std::nullopt;
-
-        group = (group << 6 | unsigned(value)) & 0xFFFFFF;
-
-        if ((bits += 6) >= 8)
-            out.push_back(uint8_t(group >> (bits -= 8)));
-    }
-    return out;
+    bool valid;
+    const std::string bytes { CZBase64::Decode(text, &valid) };
+    return valid ? std::optional(Bytes(bytes.begin(), bytes.end())) : std::nullopt;
 }
 
 Bytes Crypto::Random(size_t size) noexcept

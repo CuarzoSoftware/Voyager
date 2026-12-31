@@ -277,16 +277,12 @@ BrowserWindow *App::Active() noexcept
 
 void App::InitMenuBar() noexcept
 {
-    MApp::Get()->setAbout(MAboutWindow::Info {
-        .name = "Voyager",
-        .version = APP_VERSION,
-        .description = "Browse the web with WebKit, drawn by Kay.",
-        .details = {
-            { "Developer", "Eduardo Hopperdietzel" },
-            { "License", "GNU LGPL 2.1" },
-            { "Part of", "Cuarzo Desktop", "https://github.com/CuarzoSoftware/Cuarzo" } },
-        .copyright = "Copyright © 2026 Eduardo Hopperdietzel",
-        .icon = "org.cuarzo.Voyager" });
+    MAboutWindow::Info about { MAboutWindow::Info::Cuarzo("") };
+    about.name = "Voyager";
+    about.version = APP_VERSION;
+    about.description = "Browse the web with WebKit, drawn by Kay.";
+    about.icon = "org.cuarzo.Voyager";
+    MApp::Get()->setAbout(about);
 
     // The bar's own "Settings…" item, in the menu with the app's name ("About" is MApp's)
     if (auto heaven { MApp::Get()->heaven() })

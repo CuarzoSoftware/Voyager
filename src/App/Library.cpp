@@ -3,12 +3,15 @@
 #include <CZ/Ream/RImage.h>
 #include <CZ/skia/core/SkStream.h>
 #include <CZ/skia/encode/SkPngEncoder.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <drm_fourcc.h>
 #include <fstream>
+#include <sstream>
 #include <iterator>
 
 using namespace CZ;
@@ -56,23 +59,17 @@ static std::vector<Site> Load(const fs::path &file) noexcept
     return sites;
 }
 
+/// Only the user can read them.
+static constexpr CZFileUtils::WriteOptions Private { .mode = 0600 };
+
 static void Write(const fs::path &file, const std::vector<const Site*> &sites) noexcept
 {
-    const fs::path temporary { file.string() + ".new" };
+    std::ostringstream out;
 
-    {
-        std::ofstream out { temporary };
+    for (const Site *site : sites)
+        out << site->time << '\t' << site->visits << '\t' << site->uri << '\t' << site->title << '\n';
 
-        for (const Site *site : sites)
-            out << site->time << '\t' << site->visits << '\t' << site->uri << '\t' << site->title << '\n';
-
-        if (!out.flush())
-            return;
-    }
-
-    std::error_code error;
-    fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
-    fs::rename(temporary, file, error);
+    CZFileUtils::Write(file, out.str(), Private);
 }
 
 static std::string OneLine(std::string text) noexcept
@@ -172,7 +169,7 @@ Library::~Library() noexcept
 void Library::save() noexcept
 {
     if (std::exchange(m_saveWindow, false))
-        std::ofstream(m_dir / "window") << m_window.size.width() << ' ' << m_window.size.height() << ' ' << m_window.maximized << '\n';
+        CZFileUtils::Write(m_dir / "window", std::to_string(m_window.size.width()) + " " + std::to_string(m_window.size.height()) + (m_window.maximized ? " 1\n" : " 0\n"));
 
     if (std::exchange(m_saveBookmarks, false))
     {
@@ -203,7 +200,7 @@ void Library::save() noexcept
 void Library::edit(const std::function<void(Settings&)> &change) noexcept
 {
     change(m_settings);
-    std::ofstream out { m_dir / "settings" };
+    std::ostringstream out;
 
     if (!m_settings.searchEngine.empty())
         out << "search-engine " << m_settings.searchEngine << '\n';
@@ -215,17 +212,19 @@ void Library::edit(const std::function<void(Settings&)> &change) noexcept
         << "prevent-tracking " << m_settings.preventTracking << '\n'
         << "save-passwords " << m_settings.savePasswords << '\n'
         << "ask-notifications " << m_settings.askNotifications << '\n';
+
+    CZFileUtils::Write(m_dir / "settings", out.str());
 }
 
 void Library::setNeverSavesPasswords(const std::string &origin) noexcept
 {
     m_neverPasswordSites.emplace(origin);
-    std::ofstream out { m_dir / "never-passwords" };
+    std::string out;
 
     for (const std::string &site : m_neverPasswordSites)
-        out << site << '\n';
+        out += site + "\n";
 
-    out.close();
+    CZFileUtils::Write(m_dir / "never-passwords", out, Private);
     onNeverPasswordSitesChanged.notify();
 }
 
@@ -272,12 +271,12 @@ fs::path Library::notificationIcon(const std::string &origin) const noexcept
 
 void Library::saveNotificationSites() noexcept
 {
-    std::ofstream out { m_dir / "notifications" };
+    std::string out;
 
     for (const auto &[origin, allowed] : m_notificationSites)
-        out << allowed << ' ' << origin << '\n';
+        out += (allowed ? "1 " : "0 ") + origin + "\n";
 
-    out.close();
+    CZFileUtils::Write(m_dir / "notifications", out);
     onNotificationSitesChanged.notify();
 }
 
@@ -333,22 +332,14 @@ void Library::setTitle(const std::string &uri, const std::string &title) noexcep
     changed(false);
 }
 
-static std::string Lower(std::string text) noexcept
-{
-    for (char &c : text)
-        if (c >= 'A' && c <= 'Z')
-            c += 'a' - 'A';
-    return text;
-}
-
 static bool Matches(const Site &site, const std::string &lowerQuery) noexcept
 {
-    return lowerQuery.empty() || Lower(site.title).find(lowerQuery) != std::string::npos || Lower(site.uri).find(lowerQuery) != std::string::npos;
+    return lowerQuery.empty() || CZStringUtils::Lower(site.title).find(lowerQuery) != std::string::npos || CZStringUtils::Lower(site.uri).find(lowerQuery) != std::string::npos;
 }
 
 std::vector<Site> Library::recent(size_t max, const std::string &query) const noexcept
 {
-    const std::string lower { Lower(query) };
+    const std::string lower { CZStringUtils::Lower(query) };
     std::vector<Site> sites;
 
     for (const auto &[uri, site] : m_history)
@@ -450,7 +441,7 @@ void Library::removeBookmark(const std::string &uri) noexcept
 
 std::vector<Site> Library::matches(const std::string &text, size_t max) const noexcept
 {
-    const std::string lower { Lower(text) };
+    const std::string lower { CZStringUtils::Lower(text) };
 
     if (lower.empty())
         return {};
@@ -462,9 +453,9 @@ std::vector<Site> Library::matches(const std::string &text, size_t max) const no
             return;
 
         // What the address or a word of the title starts with
-        const std::string host { App::HostOf(site.uri) }, title { Lower(site.title) };
+        const std::string host { App::HostOf(site.uri) }, title { CZStringUtils::Lower(site.title) };
 
-        if (host.starts_with(lower) || Lower(site.uri).starts_with(lower))
+        if (host.starts_with(lower) || CZStringUtils::Lower(site.uri).starts_with(lower))
             score += 1000.;
         else if (title.starts_with(lower) || title.find(" " + lower) != std::string::npos)
             score += 100.;
@@ -588,12 +579,9 @@ void Library::setMark(const std::string &uri, const std::string &alpha, SkColor 
     m_marks[host] = { shape, color };
     onIconsChanged.notify();
 
-    std::error_code error;
-    fs::create_directories(m_dir / "marks", error);
-    std::ofstream out { MarkFile(m_dir, host), std::ios::binary };
     char line[16];
     snprintf(line, sizeof(line), "%08x\n", unsigned(color));
-    out << line << alpha;
+    CZFileUtils::Write(MarkFile(m_dir, host), line + alpha);
 }
 
 /* ------------------------------------------- Icons ------------------------------------------- */

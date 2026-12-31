@@ -70,4 +70,4 @@ shared_module(
 # -------------- TESTS --------------
 
 test('push', executable('cz-voyager-push-tests', 'tests/push-tests.cpp', 'src/Task/Crypto.cpp', 'src/Task/Json.cpp',
-    include_directories : ['./src'], dependencies : [crypto_dep], install : false))
+    include_directories : ['./src'], dependencies : [cz_core_dep, crypto_dep], install : false))
